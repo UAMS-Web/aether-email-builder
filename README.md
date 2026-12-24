@@ -70,7 +70,7 @@ On a site running a Statamic release before 6.45.0, the campaign collection's bl
 
 ## License
 
-No license is declared yet. The choice waits on the general decision from UAMS legal in [`UAMS-Web/uams-statamic#261`](https://github.com/UAMS-Web/uams-statamic/issues/261).
+MIT. See [`LICENSE`](LICENSE).
 
 ## Development
 

@@ -1,6 +1,7 @@
 {
     "name": "uams-web/aether-email-builder",
     "description": "Email campaigns for Statamic: email-safe HTML built from page builder blocks, with preflight checks, preview and test sends.",
+    "license": "MIT",
     "keywords": [
         "statamic",
         "statamic-addon",
