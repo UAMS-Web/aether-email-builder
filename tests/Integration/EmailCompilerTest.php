@@ -205,7 +205,7 @@ it('writes each palette value inline, and keeps only media queries in the head',
     $html = new EmailCompiler()->compile(newsletterTemplate(), [['type' => 'email_text', 'text' => 'Hi']], $palette)->html;
     $style = (string) preg_replace('#\A.*<style>(.*)</style>.*\z#s', '$1', $html);
 
-    expect($html)->toContain('class="aeb-cell aeb-text" style="padding: 0 48px; color: #000000;')
+    expect($html)->toContain('class="aeb-cell aeb-text" style="padding: 0 32px; color: #000000;')
         ->and(trim((string) preg_replace('/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/', '', $style)))->toBe(':root { color-scheme: light dark; supported-color-schemes: light dark; }');
 });
 
