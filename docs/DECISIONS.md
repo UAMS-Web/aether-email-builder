@@ -107,3 +107,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Waiting on `UAMS-Web/uams-statamic#261`: the ruling covers the Aether add-ons.
 
 **Companion.** None.
+
+## 2026-12-23: The compiler's mail-client layer: Antlers partials, an inliner, and a checked palette (#6)
+
+**Decision.** `EmailCompiler` renders each block through its set's Antlers partial as table rows, arranges them in the template's layout view, wraps them in one shared document, and writes the light styles inline with `tijsverkoyen/css-to-inline-styles`, keeping only the media queries in the head. Colors come from an `EmailPalette` of named tokens with a light and a dark value each, refused when a text pair falls below 4.5:1 in either mode. The compiled email carries its size in bytes. The layer lands before the rest of the compiler (#17), which adds the brand values, footer, plain-text part and preflight checks on top of it.
+
+**Why.** Each workaround lives in one partial or the wrapper, so no block repeats it. The inliner is the one Laravel's mail already uses, so it is locked already and moves nothing; the add-on declares it because it calls it. Checking contrast when the palette is built means no compiled email can use a pair that fails in either mode.
+
+**Rejected.** MJML: it needs Node, and a closed set of templates does not need a general compiler (#17 says the same). Styles written by hand in each partial: the colors would repeat in every partial and the dark-mode overrides could drift from them. A VML button for Outlook: a bordered link in a `bgcolor` cell renders there without one.
+
+**Companion.** None.

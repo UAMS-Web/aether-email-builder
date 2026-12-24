@@ -1,1 +1,6 @@
-{{# Placeholder for the email_heading set. Its email-safe markup comes with the compiler. #}}
+{{# A heading at the level the editor chose. #}}
+<tr>
+<td class="aeb-cell" style="padding-top: 8px;">
+<{{ level }} class="aeb-heading aeb-heading-{{ level }}" style="font-size: {{ size }}px; line-height: {{ line_height }}px;">{{ text }}</{{ level }}>
+</td>
+</tr>

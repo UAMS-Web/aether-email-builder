@@ -1,1 +1,12 @@
-{{# Placeholder for the email_button set. Its email-safe markup comes with the compiler. #}}
+{{# A bulletproof button: a link inside a table cell whose background color Outlook reads from bgcolor, with no background image to depend on. #}}
+<tr>
+<td class="aeb-cell" align="center" style="padding-bottom: 24px; padding-top: 8px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse: separate;">
+<tr>
+<td class="aeb-button-cell" align="center" bgcolor="{{ palette:button }}" style="border-radius: 4px;">
+<a class="aeb-button-link" href="{{ url }}" target="_blank" style="color: {{ palette:button_text }}; text-decoration: none;">{{ label }}</a>
+</td>
+</tr>
+</table>
+</td>
+</tr>

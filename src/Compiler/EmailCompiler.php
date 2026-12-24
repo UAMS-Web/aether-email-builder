@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Compiler;
+
+use Illuminate\Contracts\View\Factory as ViewFactory;
+use InvalidArgumentException;
+use TijsVerkoyen\CssToInlineStyles\CssToInlineStyles;
+use UAMSWeb\Aether\EmailBuilder\EmailSets;
+use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
+
+/**
+ * Compiles a template's blocks into email-safe HTML, with the mail-client workarounds in one place.
+ *
+ * Each block renders through its set's partial as `role="presentation"` table rows,
+ * the template's layout view arranges the rows, and the shared wrapper adds the
+ * document type, `lang`, the viewport and color-scheme meta tags, the hidden
+ * preheader, and a fixed-width container that Outlook's Word engine reads from a
+ * ghost table in conditional comments. The palette's light values are then written
+ * inline on every element. The head keeps the media queries (narrow screens and
+ * dark mode) and the `color-scheme` declaration, for the clients that read it. Compiling reads no request state,
+ * so the same input always gives the same HTML.
+ */
+final class EmailCompiler
+{
+    /**
+     * The width of the email's content column, in pixels.
+     */
+    public const int WIDTH = 600;
+
+    /**
+     * The font stack every text style uses.
+     */
+    private const string FONT = 'Arial, Helvetica, sans-serif';
+
+    /**
+     * The heading sizes by level: font size and line height, in pixels.
+     *
+     * @var array<string, array{int, int}>
+     */
+    private const array HEADING_SIZES = ['h1' => [28, 36], 'h2' => [22, 30], 'h3' => [18, 26]];
+
+    /**
+     * The tallest spacer a block may ask for, in pixels.
+     */
+    private const int MAX_SPACER = 200;
+
+    /**
+     * Compile a template's blocks into a whole email.
+     *
+     * @param  EmailTemplate  $template  The template the campaign uses.
+     * @param  array<mixed>  $blocks  The blocks in order: each a set's values with its `type`, or `['type' => 'text', 'text' => <html>]` for rich text.
+     * @param  EmailPalette  $palette  The colors to use.
+     * @param  string  $preheader  The preview text a mail client shows after the subject.
+     * @param  string  $title  The document title.
+     * @param  string  $lang  The language of the content, as a BCP 47 tag.
+     *
+     * @throws InvalidArgumentException When a block is not a set the template allows, or the language tag is malformed.
+     */
+    public function compile(EmailTemplate $template, array $blocks, EmailPalette $palette, string $preheader = '', string $title = '', string $lang = 'en'): CompiledEmail
+    {
+        return $this->document($template, $this->rows($template, $blocks, $palette), $palette, $preheader, $title, $lang);
+    }
+
+    /**
+     * Render blocks as table rows, for a template's layout or a column.
+     *
+     * @param  EmailTemplate  $template  The template whose sets the blocks must be.
+     * @param  array<mixed>  $blocks  The blocks, as {@see compile()} takes them.
+     * @param  EmailPalette  $palette  The colors, for the attributes Outlook reads instead of CSS.
+     * @return string The rows.
+     *
+     * @throws InvalidArgumentException When a block is not a set the template allows.
+     */
+    public function rows(EmailTemplate $template, array $blocks, EmailPalette $palette): string
+    {
+        $rows = '';
+        foreach ($blocks as $index => $block) {
+            // Refuse a block the template does not allow, rather than leave it out unseen
+            $type = is_array($block) ? ($block['type'] ?? null) : null;
+            if ($type !== 'text' && (! is_string($type) || ! in_array($type, $template->sets, true))) {
+                $name = is_string($type) ? $type : '(no type)';
+
+                throw new InvalidArgumentException("Block {$index} is the set '{$name}', which the email template '{$template->handle}' does not allow.");
+            }
+
+            /** @var array<string, mixed> $block */
+            $view = $type === 'text' ? 'aether-email-builder::email.text' : EmailSets::view($type);
+            $rows .= self::render($view, [...$this->blockData($type, $block), 'palette' => $palette->light]);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Arrange row groups side by side, each in a column a ghost table holds for Outlook.
+     *
+     * The columns share the content width evenly. Each is an inline block that
+     * stacks under the one before on a narrow screen; Outlook's Word engine,
+     * which ignores that width, reads the table in the conditional comments.
+     * The ghost table is the full content width, so a column row belongs at the
+     * top level of the email, not inside another column.
+     *
+     * @param  list<string>  $columns  The rows of each column, from {@see rows()}.
+     * @return string A row holding the columns.
+     *
+     * @throws InvalidArgumentException When there is no column.
+     */
+    public function columns(array $columns): string
+    {
+        if ($columns === []) {
+            throw new InvalidArgumentException('A column row needs at least one column.');
+        }
+
+        return self::render('aether-email-builder::email.columns', [
+            'width' => intdiv(self::WIDTH, count($columns)),
+            'table_width' => self::WIDTH,
+            'columns' => array_map(fn (string $rows): array => ['rows' => $rows], $columns),
+        ]);
+    }
+
+    /**
+     * Wrap rows in the template's layout and the shared document, and write the styles inline.
+     *
+     * @param  EmailTemplate  $template  The template whose layout view arranges the rows.
+     * @param  string  $rows  The rows, from {@see rows()} and {@see columns()}.
+     * @param  EmailPalette  $palette  The colors to use.
+     * @param  string  $preheader  The preview text a mail client shows after the subject.
+     * @param  string  $title  The document title.
+     * @param  string  $lang  The language of the content, as a BCP 47 tag.
+     *
+     * @throws InvalidArgumentException When the language tag is malformed.
+     */
+    public function document(EmailTemplate $template, string $rows, EmailPalette $palette, string $preheader = '', string $title = '', string $lang = 'en'): CompiledEmail
+    {
+        if (preg_match('/\A[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*\z/', $lang) !== 1) {
+            throw new InvalidArgumentException("The email language '{$lang}' is not a language tag.");
+        }
+
+        // Lay the rows out, then wrap them in the document
+        $body = self::render($template->layout, ['rows' => $rows, 'palette' => $palette->light]);
+        $html = self::render('aether-email-builder::email.wrapper', [
+            'lang' => $lang,
+            'title' => e($title),
+            'preheader' => e($preheader),
+            'preheader_filler' => $preheader === '' ? '' : str_repeat('&#847;&zwnj;&nbsp;', 60),
+            'head_css' => self::headCss($palette),
+            'body' => $body,
+            'width' => self::WIDTH,
+            'palette' => $palette->light,
+        ]);
+
+        // Write the light styles inline; the media queries stay in the head
+        return new CompiledEmail(new CssToInlineStyles()->convert($html, self::inlineCss($palette)));
+    }
+
+    /**
+     * Render a view to a string.
+     *
+     * @param  string  $view  The view's name: the add-on's own, or a template's configured layout.
+     * @param  array<string, mixed>  $data  The view's data.
+     *
+     * @throws InvalidArgumentException When no view has the name.
+     */
+    private static function render(string $view, array $data): string
+    {
+        $factory = app(ViewFactory::class);
+        if (! $factory->exists($view)) {
+            throw new InvalidArgumentException("The email view '{$view}' does not exist.");
+        }
+
+        /** @var view-string $view Checked to exist above; a layout's name comes from config, so it is not a literal. */
+        return $factory->make($view, $data)->render();
+    }
+
+    /**
+     * The view data of a block, with every value escaped for HTML except rich text, which is the editor's own HTML.
+     *
+     * @param  string  $type  The block's set handle, or `text`.
+     * @param  array<string, mixed>  $block  The block's values.
+     * @return array<string, mixed>
+     */
+    private function blockData(string $type, array $block): array
+    {
+        $text = fn (string $key): string => e(self::scalar($block[$key] ?? null));
+
+        return match ($type) {
+            // Rich text arrives as Bard's HTML, which the editor produced
+            'text' => ['html' => self::scalar($block['text'] ?? null)],
+            'email_heading' => (function () use ($block, $text): array {
+                $level = self::scalar($block['level'] ?? null);
+                $level = isset(self::HEADING_SIZES[$level]) ? $level : 'h2';
+
+                return ['text' => $text('text'), 'level' => $level, 'size' => self::HEADING_SIZES[$level][0], 'line_height' => self::HEADING_SIZES[$level][1]];
+            })(),
+            'email_text' => ['html' => self::paragraphs(self::scalar($block['text'] ?? null))],
+            'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto']))],
+            'email_image' => ['url' => e(self::url($block['url'] ?? null, ['http', 'https'])), 'alt' => $text('alt'), 'width' => self::WIDTH - 64],
+            'email_spacer' => ['height' => max(0, min(self::MAX_SPACER, (int) self::scalar($block['height'] ?? 24)))],
+            default => [],
+        };
+    }
+
+    /**
+     * A block's link or image address, refused unless it is absolute and uses an allowed scheme.
+     *
+     * A `javascript:` or `data:` address would run, or load, in whatever renders the
+     * compiled HTML, the Control Panel preview included, so only web and mail
+     * addresses pass.
+     *
+     * @param  mixed  $value  The address.
+     * @param  list<string>  $schemes  The schemes allowed.
+     *
+     * @throws InvalidArgumentException When the address is not absolute with an allowed scheme.
+     */
+    private static function url(mixed $value, array $schemes): string
+    {
+        $url = self::scalar($value);
+        $pattern = '/\A(?:'.implode('|', $schemes).'):[^\s]+\z/i';
+        if (preg_match($pattern, $url) !== 1) {
+            $allowed = implode(', ', $schemes);
+
+            throw new InvalidArgumentException("The address '{$url}' is not an absolute {$allowed} address.");
+        }
+
+        return $url;
+    }
+
+    /**
+     * Plain text as escaped paragraphs: a blank line starts a paragraph, a single line break stays one.
+     *
+     * @param  string  $text  The text.
+     */
+    private static function paragraphs(string $text): string
+    {
+        $html = '';
+        foreach (preg_split('/\R\s*\R/', trim($text)) ?: [] as $paragraph) {
+            if (trim($paragraph) !== '') {
+                $html .= '<p>'.nl2br(e(trim($paragraph)), false).'</p>';
+            }
+        }
+
+        return $html;
+    }
+
+    /**
+     * A block value as a string, or an empty string when it is not a scalar.
+     *
+     * @param  mixed  $value  The value.
+     */
+    private static function scalar(mixed $value): string
+    {
+        return is_scalar($value) ? (string) $value : '';
+    }
+
+    /**
+     * The light styles, which are written inline on every element they match.
+     *
+     * @param  EmailPalette  $palette  The colors.
+     */
+    private static function inlineCss(EmailPalette $palette): string
+    {
+        $c = $palette->light;
+        $font = self::FONT;
+        $css = <<<CSS
+            .aeb-background { background-color: {$c['background']}; }
+            .aeb-surface { background-color: {$c['surface']}; }
+            .aeb-cell { padding: 0 32px; }
+            .aeb-text { color: {$c['text']}; font-family: {$font}; font-size: 16px; line-height: 24px; }
+            .aeb-text p { margin: 0 0 16px 0; }
+            .aeb-text a { color: {$c['link']}; text-decoration: underline; }
+            .aeb-heading { color: {$c['heading']}; font-family: {$font}; font-weight: bold; margin: 0 0 16px 0; }
+            .aeb-button-cell { background-color: {$c['button']}; border-radius: 4px; }
+            .aeb-button-link { background-color: {$c['button']}; border: 12px solid {$c['button']}; border-left-width: 24px; border-right-width: 24px; border-radius: 4px; color: {$c['button_text']}; display: inline-block; font-family: {$font}; font-size: 16px; font-weight: bold; line-height: 20px; text-decoration: none; }
+            .aeb-divider { border-top: 1px solid {$c['divider']}; font-size: 1px; line-height: 1px; }
+            .aeb-image { border: 0; display: block; height: auto; max-width: 100%; }
+            CSS;
+
+        foreach (self::HEADING_SIZES as $level => [$size, $lineHeight]) {
+            $css .= "\n.aeb-heading-{$level} { font-size: {$size}px; line-height: {$lineHeight}px; }";
+        }
+
+        return $css;
+    }
+
+    /**
+     * The media queries kept in the head: narrow screens, and the dark palette.
+     *
+     * @param  EmailPalette  $palette  The colors.
+     */
+    private static function headCss(EmailPalette $palette): string
+    {
+        $d = $palette->dark;
+
+        return implode("\n", [
+            ':root { color-scheme: light dark; supported-color-schemes: light dark; }',
+            '@media only screen and (max-width: 620px) { .aeb-container { width: 100% !important; } .aeb-column { max-width: 100% !important; width: 100% !important; } .aeb-cell { padding-left: 16px !important; padding-right: 16px !important; } }',
+            "@media (prefers-color-scheme: dark) { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } }",
+        ]);
+    }
+}

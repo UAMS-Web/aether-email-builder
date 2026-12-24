@@ -68,6 +68,28 @@ A template registered from a provider's `boot()`, or in the config, under the ha
 
 On a site running a Statamic release before 6.45.0, the campaign collection's blueprints fail to load with `Undefined array key 0` unless the site applies the patch in [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms) (`statamic-blueprint-namespace-slash.patch`, upstream statamic/cms#15881).
 
+## Compiled output
+
+`UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler` turns a template's blocks into one HTML document with the known mail-client workarounds applied in one place:
+
+- a shared wrapper with the document type, `lang`, the viewport meta tag, a hidden preheader and `role="presentation"` layout tables;
+- a 600px container, and any row of columns, held for Outlook's Word engine by a ghost table in conditional comments;
+- a button drawn as a link in a table cell whose color Outlook reads from `bgcolor`, with no background image;
+- the `color-scheme` and `supported-color-schemes` meta tags, and a `prefers-color-scheme: dark` block with the palette's dark values;
+- every light style written inline, so a client that strips the head keeps them; the head keeps the media queries and the `color-scheme` declaration.
+
+A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. The compiler renders the blocks it is given and nothing else; the brand values, footer, plain-text part and preflight checks come with the compiler work in #17.
+
+The palette has a light and a dark value for each token. A site overrides any of them in the config; a palette in which text, a heading or a link on the surface, or button text on the button, falls below a 4.5:1 contrast in either mode is refused:
+
+```php
+// config/aether-email-builder.php
+'palette' => [
+    'light' => ['link' => '#0b5394', 'button' => '#0b5394'],
+    'dark' => [],
+],
+```
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
