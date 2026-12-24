@@ -151,13 +151,13 @@ public function boot(): void
 
 ## Preview
 
-Live preview beside a campaign entry offers three targets, as the editor holds the campaign, unsaved changes included:
+A campaign entry's actions include **Preview email**, which opens the campaign's preview page in the Control Panel. The page shows the campaign as last saved:
 
-- **Email**: the compiled HTML part;
-- **Plain text**: the plain-text part;
-- **Preflight**: the preflight result, every blocker and warning with its rule and authority.
+- **Preflight**: every blocker and warning, with its rule and authority;
+- **Email**: the subject and the compiled HTML part, framed with no scripts;
+- **Plain text**: the plain-text part.
 
-A campaign that does not compile shows its preflight result under Email and Plain text too, which says why. The targets are routes under the action prefix (`/!/aether-email-builder/preview/email`, `/text` and `/preflight`). Each answers only a live preview token the Control Panel made for a user editing or creating an entry of the campaign collection: a bearer token, valid for an hour after the last change, as for Statamic's own live preview. The responses carry a content security policy that runs no script, send no referrer, and are never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
 
 ## License
 

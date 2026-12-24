@@ -138,13 +138,12 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Companion.** The host's pack for the UAMS sites, UAMS-Web/uams-statamic#2341.
 
-## 2026-12-24: A campaign is previewed through live preview targets the add-on serves (#17)
+## 2026-12-24: A campaign is previewed on the add-on's own Control Panel page (#17)
 
-**Decision.** The campaign collection gets three live preview targets, `Email`, `Plain text` and `Preflight`, served by the add-on's action routes. A route answers only a live preview token whose cached item is a campaign entry, and compiles that entry with the editor's unsaved values. The preflight result is shown as the `Preflight` target, beside the entry, rather than in a sidebar field.
+**Decision.** A campaign is previewed on a Control Panel page the add-on serves, opened by a **Preview email** entry action. The page shows the saved campaign's preflight result, its compiled email in a sandbox frame, and its plain-text part, to a user who may view the entry.
 
-**Why.** Live preview already sits beside the entry, refreshes as the editor types, and carries the unsaved values, so three server-rendered targets give the preview and the preflight panel with no Control Panel JavaScript to build or keep in step with Statamic's. Requiring the live preview token keeps the routes from showing a campaign to anyone outside the Control Panel.
+**Why.** It works in any host with no route on the campaign collection and no host setup, and needs no Control Panel JavaScript: the page is Blade, and it opens from Statamic's entry actions menu.
 
-**Rejected.** A sidebar fieldtype with a Vue component for the preflight result: a second rendering of the result, JavaScript to build, and it would need its own request for unsaved values. A public preview route keyed on the entry id: it would show unpublished campaigns to anyone with the id.
+**Rejected.** Statamic's live preview targets: live preview shows only for a collection that has a route, so each host would have to give campaigns a route, and published campaigns would get a page on the site. Giving the collection a route with the add-on's own page only as a later follow-up: it makes the preview depend on host setup first. Hooking the page into live preview where a host does give the collection a route, which would also show unsaved changes, is a separate, later ticket.
 
 **Companion.** The preview toolbar (widths, dark mode, download) is #7.
-

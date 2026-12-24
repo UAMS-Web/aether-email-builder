@@ -2,28 +2,27 @@
 
 declare(strict_types=1);
 
-use Statamic\Contracts\Tokens\Token as TokenContract;
-use Statamic\CP\LivePreview;
+use Illuminate\Support\Facades\Gate;
+use Statamic\Auth\File\User as UserObject;
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
-use Statamic\Facades\Token;
-use Statamic\Tokens\Handlers\LivePreview as LivePreviewHandler;
+use Statamic\Facades\User;
+use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
-use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
- * A campaign's live preview targets show its email, its text part and its preflight result, and only to a live preview token of a campaign.
+ * A campaign's preview page in the Control Panel shows its preflight result, its framed email and its text part, to a user who may view it.
  *
  * @command  vendor/bin/pest tests/Integration/CampaignPreviewTest.php
  */
 
 /**
- * A campaign entry built in memory and never saved, in the given collection.
+ * A campaign entry built in memory and never saved, which the entry repository finds by its id.
  *
  * @param  array<string, mixed>  $data  The entry's data.
  * @param  string  $collection  The collection's handle.
@@ -38,48 +37,20 @@ function previewEntry(array $data, string $collection = 'campaigns'): EntryObjec
         throw new RuntimeException('Statamic made no entry.');
     }
 
+    $entry->id('aeb-'.bin2hex(random_bytes(6)));
     $entry->collection($made);
     if ($collection === 'campaigns') {
         $entry->blueprint('newsletter');
     }
 
     $entry->data($data);
+    Entry::partialMock()->shouldReceive('find')->with($entry->id())->andReturn($entry);
 
     return $entry;
 }
 
 /**
- * A live preview token holding an entry, as the Control Panel makes one, with a name no other test worker uses.
- *
- * @param  EntryObject  $entry  The entry, with any unsaved values as supplements.
- */
-function previewToken(EntryObject $entry): TokenContract
-{
-    return previewMade(app(LivePreview::class)->tokenize('aeb-'.bin2hex(random_bytes(8)), $entry));
-}
-
-/**
- * Note a token a test made, so it can be deleted; with none, hand back and forget every one noted.
- *
- * @param  TokenContract|null  $token  The token to note.
- * @return ($token is null ? list<TokenContract> : TokenContract)
- */
-function previewMade(?TokenContract $token = null): TokenContract|array
-{
-    static $made = [];
-    if ($token instanceof TokenContract) {
-        $made[] = $token;
-
-        return $token;
-    }
-
-    [$all, $made] = [$made, []];
-
-    return $all;
-}
-
-/**
- * A campaign with a paragraph, a postal address-less site, and a subject.
+ * A campaign with a paragraph and a subject.
  *
  * @return array<string, mixed>
  */
@@ -89,76 +60,98 @@ function previewData(): array
 }
 
 /**
- * The query a dataset's closure builds.
+ * A user built in memory and never saved.
  *
- * @param  Closure  $query  A closure returning the query string.
+ * @param  string  $id  The user's id.
+ * @param  bool  $super  Whether the user is a super user, who may view every campaign.
  */
-function previewQuery(Closure $query): string
+function previewUser(string $id, bool $super = false): UserObject
 {
-    $built = $query();
-    if (! is_string($built)) {
-        throw new RuntimeException('The query is not a string.');
+    $user = User::make();
+    if (! $user instanceof UserObject) {
+        throw new RuntimeException('Statamic made no user.');
     }
 
-    return $built;
+    $user->id($id);
+    $user->email("{$id}@example.test");
+    if ($super) {
+        $user->makeSuper();
+    }
+
+    return $user;
 }
 
-afterEach(function (): void {
-    // Remove the tokens a test made, which are files the workers share a directory for
-    foreach (previewMade() as $token) {
-        $token->delete();
+/**
+ * Sign in a super user, who may view every campaign.
+ */
+function previewAsSuper(): void
+{
+    test()->actingAs(previewUser('aeb-super', true));
+}
+
+/**
+ * The preview page's address for an entry.
+ *
+ * @param  EntryObject  $entry  The campaign entry.
+ * @param  string  $suffix  The path after the page's own.
+ */
+function previewUrl(EntryObject $entry, string $suffix = ''): string
+{
+    $id = $entry->id();
+    if (! is_string($id)) {
+        throw new RuntimeException('The entry has no id.');
     }
-});
 
-it('offers the email, its text part and its preflight result as preview targets of a campaign', function (): void {
-    $targets = previewEntry(previewData())->previewTargets();
-    if (! $targets instanceof Illuminate\Support\Collection) {
-        throw new RuntimeException('The entry has no preview targets.');
+    return previewRoute($id).$suffix;
+}
+
+/**
+ * The preview page's address for an id.
+ *
+ * @param  string  $id  The entry id.
+ */
+function previewRoute(string $id): string
+{
+    $url = cp_route('aether-email-builder.preview', ['id' => $id]);
+    if (! is_string($url)) {
+        throw new RuntimeException('There is no preview route.');
     }
 
-    $targets = $targets->pluck('url', 'label')->all();
+    return $url;
+}
 
-    expect($targets)->toMatchArray([
-        'Email' => '/!/aether-email-builder/preview/email',
-        'Plain text' => '/!/aether-email-builder/preview/text',
-        'Preflight' => '/!/aether-email-builder/preview/preflight',
-    ]);
+it('shows the preflight result, the framed email and the text part of a campaign', function (): void {
+    previewAsSuper();
+    config(['aether-email-builder.brand.default.postal_address' => "4301 West Markham Street\nLittle Rock, AR 72205"]);
+    $entry = previewEntry([...previewData(), 'subject' => 'RE: Spring news']);
+
+    $page = $this->get(previewUrl($entry))->assertOk()->getContent();
+
+    expect($page)->toContain('This campaign cannot be sent until the blocker below is fixed.')
+        ->and($page)->toContain('The subject starts with &#039;RE:&#039;')
+        ->and($page)->toContain('<code>generic.subject</code>')
+        ->and($page)->toContain('<strong>Subject:</strong> RE: Spring news')
+        ->and($page)->toContain('src="'.e(previewUrl($entry, '/email')).'"')
+        ->and($page)->toContain('sandbox=""')
+        ->and($page)->toMatch('/<pre class="text"[^>]*>[^<]*Saved paragraph/');
 });
 
-it('shows the email and its text part as the editor holds them, unsaved values included', function (): void {
-    $entry = previewEntry(previewData());
-    $entry->setSupplement('subject', 'Unsaved subject');
-    $entry->setSupplement('email_builder', [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Unsaved paragraph']]]]);
+it('keeps every campaign value inside v-pre, where the Control Panel reads no Vue expression', function (): void {
+    previewAsSuper();
+    $page = (string) $this->get(previewUrl(previewEntry([...previewData(), 'subject' => '{{ 7 * 191 }}'])))->getContent();
 
-    $token = previewToken($entry)->token();
+    $start = strpos($page, '<div v-pre class="aeb-preview"');
+    $value = strpos($page, '{{ 7 * 191 }}');
 
-    $email = $this->get("/!/aether-email-builder/preview/email?token={$token}");
-    $text = $this->get("/!/aether-email-builder/preview/text?token={$token}");
+    if ($start === false || $value === false) {
+        throw new RuntimeException('The page has no preview block or no subject.');
+    }
 
-    $email->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer');
-    expect($email->headers->get('Content-Security-Policy'))->toContain("default-src 'none'")
-        ->and($email->getContent())->toContain('<title>Unsaved subject</title>')
-        ->and($email->getContent())->toContain('Unsaved paragraph')
-        ->and($email->getContent())->not->toContain('Saved paragraph');
-    $text->assertOk()->assertHeader('Content-Type', 'text/plain; charset=UTF-8');
-    expect($text->getContent())->toContain('Unsaved paragraph')
-        ->and($text->getContent())->toContain('Unsubscribe: [unsubscribe]');
+    expect($value)->toBeGreaterThan($start);
 });
 
-it('shows the preflight result with each finding, its rule and its authority, escaped', function (): void {
-    $entry = previewEntry(['subject' => 'RE: <b>news</b>'] + previewData());
-    $token = previewToken($entry)->token();
-
-    $page = $this->get("/!/aether-email-builder/preview/preflight?token={$token}");
-
-    $page->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8');
-    expect($page->getContent())->toContain('cannot be sent until the 2 blockers below are fixed')
-        ->and($page->getContent())->toContain('The sending site has no postal address for the footer.')
-        ->and($page->getContent())->toContain('<code>generic.postal_address</code>: CAN-SPAM Act, 15 U.S.C. 7704(a)(5)(A)(iii)')
-        ->and($page->getContent())->toContain('The subject starts with &#039;RE:&#039;');
-});
-
-it('escapes every part of a finding on the preflight page', function (): void {
+it('escapes every part of a finding', function (): void {
+    previewAsSuper();
     app(PreflightRules::class)->add(new class implements PreflightRule
     {
         public function check(PreflightCampaign $campaign): array
@@ -166,72 +159,75 @@ it('escapes every part of a finding on the preflight page', function (): void {
             return [Finding::warning('<i>rule</i>', '<i>message</i>', '<i>authority</i>')];
         }
     });
-    $token = previewToken(previewEntry(previewData()))->token();
 
-    $page = (string) $this->get("/!/aether-email-builder/preview/preflight?token={$token}")->getContent();
+    $page = (string) $this->get(previewUrl(previewEntry(previewData())))->getContent();
 
     expect($page)->toContain('<code>&lt;i&gt;rule&lt;/i&gt;</code>: &lt;i&gt;authority&lt;/i&gt;')
-        ->and($page)->toContain('<p class="message">&lt;i&gt;message&lt;/i&gt;</p>')
+        ->and($page)->toContain('&lt;i&gt;message&lt;/i&gt;</p>')
         ->and($page)->not->toContain('<i>');
 });
 
-it('shows a campaign that passes, with its warnings', function (): void {
-    config(['aether-email-builder.brand.default.postal_address' => "1 Main Street\nSpringfield"]);
-    $token = previewToken(previewEntry(['preheader' => ''] + previewData()))->token();
+it('says a campaign that passes may be sent, and lists its warnings', function (): void {
+    previewAsSuper();
+    config(['aether-email-builder.brand.default.postal_address' => "4301 West Markham Street\nLittle Rock, AR 72205"]);
 
-    $page = $this->get("/!/aether-email-builder/preview/preflight?token={$token}")->getContent();
+    $page = (string) $this->get(previewUrl(previewEntry([...previewData(), 'preheader' => ''])))->getContent();
 
     expect($page)->toContain('Nothing blocks this campaign from being sent. Read the warnings below before sending.')
         ->and($page)->toContain('<code>generic.preheader</code>');
 });
 
-it('shows the preflight result in place of a campaign that does not compile', function (string $part): void {
+it('serves the compiled email alone, with no scripts and no caching', function (): void {
+    previewAsSuper();
+    $email = $this->get(previewUrl(previewEntry(previewData()), '/email'));
+
+    $email->assertOk()
+        ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('Referrer-Policy', 'no-referrer');
+    expect($email->headers->get('Content-Security-Policy'))->toContain("default-src 'none'")
+        ->and($email->getContent())->toContain('<title>Spring news</title>')
+        ->and($email->getContent())->toContain('Saved paragraph');
+});
+
+it('shows only the preflight result of a campaign that does not compile', function (): void {
+    previewAsSuper();
+    $entry = previewEntry([...previewData(), 'email_builder' => [['type' => 'email_image', 'image' => 'https://example.test/a.png', 'alt' => '']]]);
+
+    $page = (string) $this->get(previewUrl($entry))->assertOk()->getContent();
+
+    expect($page)->toContain('<code>campaign.compiles</code>')
+        ->and($page)->not->toContain('<iframe');
+    $this->get(previewUrl($entry, '/email'))->assertNotFound();
+});
+
+it('finds no campaign of an unknown id or in another collection', function (string $suffix): void {
+    previewAsSuper();
+    Entry::partialMock()->shouldReceive('find')->with('aeb-unknown')->andReturn(null);
+
+    $this->get(previewRoute('aeb-unknown').$suffix)->assertNotFound();
+    $this->get(previewUrl(previewEntry(previewData(), 'pages'), $suffix))->assertNotFound();
+})->with(['the page' => [''], 'the email' => ['/email']]);
+
+it('refuses a user who may not view the campaign', function (string $suffix): void {
+    Gate::before(fn (mixed $user, string $ability): ?bool => $ability === 'access cp' ? true : null);
+    $this->actingAs(previewUser('aeb-viewer'));
+
+    $this->get(previewUrl(previewEntry(previewData()), $suffix))->assertForbidden();
+})->with(['the page' => [''], 'the email' => ['/email']]);
+
+it('offers the preview action on one campaign, to a user who may view it, and opens its page', function (): void {
+    $action = new PreviewCampaign;
     $entry = previewEntry(previewData());
-    $entry->setSupplement('email_builder', [['type' => 'set', 'attrs' => ['id' => 'b', 'values' => ['type' => 'email_button', 'label' => 'Go', 'url' => 'javascript:alert(1)']]]]);
+    $super = previewUser('aeb-super', true);
 
-    $token = previewToken($entry)->token();
-
-    $page = $this->get("/!/aether-email-builder/preview/{$part}?token={$token}");
-
-    $page->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8');
-    expect($page->getContent())->toContain('<code>campaign.compiles</code>');
-})->with(['email', 'text']);
-
-it('shows nothing without a live preview token of a campaign', function (Closure $query): void {
-    $this->get('/!/aether-email-builder/preview/email'.previewQuery($query))->assertNotFound();
-})->with([
-    'no token' => [fn (): string => ''],
-    'an unknown token' => [fn (): string => '?token=aeb-unknown'],
-    'a token of another kind holding a campaign' => [function (): string {
-        // Another handler's token whose name a live preview also cached a campaign under
-        $live = previewToken(previewEntry(previewData()));
-        $live->delete();
-
-        $token = previewMade(Token::make($live->token(), 'App\\Handlers\\Other'));
-        $token->save();
-
-        return '?token='.$token->token();
-    }],
-    'a live preview of an entry in another collection' => [fn (): string => '?token='.previewToken(previewEntry(['title' => 'About'], 'pages'))->token()],
-]);
-
-it('leaves out an empty action route prefix rather than writing a protocol-relative address', function (): void {
-    config(['statamic.routes.action' => '']);
-    new ServiceProvider(app())->bootAddon();
-    $targets = previewEntry(previewData())->previewTargets();
-    if (! $targets instanceof Illuminate\Support\Collection) {
-        throw new RuntimeException('The entry has no preview targets.');
-    }
-
-    expect($targets->pluck('url', 'label')->get('Email'))->toBe('/aether-email-builder/preview/email');
-});
-
-it('serves only the three parts', function (): void {
-    $token = previewToken(previewEntry(previewData()))->token();
-
-    $this->get("/!/aether-email-builder/preview/source?token={$token}")->assertNotFound();
-});
-
-it('makes live preview tokens with the live preview handler', function (): void {
-    expect(previewToken(previewEntry(previewData()))->handler())->toBe(LivePreviewHandler::class);
+    expect($action->visibleTo($entry))->toBeTrue()
+        ->and($action->visibleTo(previewEntry(previewData(), 'pages')))->toBeFalse()
+        ->and($action->visibleTo('not an entry'))->toBeFalse()
+        ->and($action->visibleToBulk(collect([$entry])))->toBeFalse()
+        ->and($action->authorize($super, $entry))->toBeTrue()
+        ->and($action->authorize(previewUser('aeb-viewer'), $entry))->toBeFalse()
+        ->and($action->redirect(collect([$entry]), []))->toBe(previewUrl($entry))
+        ->and($action->toArray()['confirm'])->toBeFalse();
 });

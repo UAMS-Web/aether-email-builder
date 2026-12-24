@@ -18,7 +18,7 @@ final readonly class PreflightCampaign
      *
      * @param  CampaignSource  $source  Its template, blocks, brand values and text.
      * @param  CompiledCampaign|null  $compiled  Its compiled parts, or null when it does not compile.
-     * @param  Entry|null  $entry  The entry, or null when blocks were checked without one. In live preview the editor's unsaved values are the entry's supplements, which `get()` and `value()` do not read; read a value from `$source`, or the supplement first.
+     * @param  Entry|null  $entry  The entry, or null when blocks were checked without one.
      * @param  string  $unsubscribe  The unsubscribe link placeholder the compiler writes in the footer.
      */
     public function __construct(

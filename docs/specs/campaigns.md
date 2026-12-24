@@ -1,6 +1,6 @@
 # Campaigns: content model, compiler contract and preflight rules
 
-This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, the preflight rules a campaign is checked against before it is sent, and its live preview.
+This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, the preflight rules a campaign is checked against before it is sent, and its preview.
 
 ## Content model
 
@@ -81,11 +81,10 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 
 Three items of the guardrail catalog hold by construction, so no rule checks them: text contrast (`EmailPalette` refuses a pair below 4.5:1 in either mode), the body text size (16px, fixed in the layout) and the button's tap target (fixed padding). Brand, sender-domain, health-privacy, nondiscrimination and list-provenance rules encode one organization's policy and belong in the host's pack (#12).
 
-## Live preview
+## Preview
 
-The add-on adds three live preview targets to the campaign collection: `Email`, `Plain text` and `Preflight`, at `/{action}/aether-email-builder/preview/{part}` with `part` one of `email`, `text` or `preflight` (`{action}` is `statamic.routes.action`, `!` by default).
+The add-on's **Preview email** entry action, offered on one campaign entry at a time to a user who may view it, opens the campaign's preview page in the Control Panel at `cp/aether-email-builder/campaigns/{id}/preview`. It needs no route on the campaign collection, so it works in any host.
 
-- **Who can see one.** A request is answered only when its `token` query value is a live preview token (Statamic's `LivePreview` handler) whose cached item is an entry of the campaign collection; anything else is a 404. The Control Panel makes such a token for a user editing or creating the entry. It is a bearer token, valid for an hour after the editor's last change, as for Statamic's own live preview.
-- **What it shows.** The entry as the editor holds it: Statamic stores unsaved field values on the cached entry as supplements, which the compiler reads before the saved values. `email` is the compiled HTML part, `text` the plain-text part (`text/plain`), and `preflight` the preflight result. When the campaign does not compile, `email` and `text` show the preflight result, whose `campaign.compiles` blocker says why.
-- **Headers.** `Content-Security-Policy: default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'` (no `frame-ancestors`, since the Control Panel framing it may be on another origin), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, so the token in the address reaches no image host or link. Every value on the preflight page is escaped.
-
+- **Who can see it.** A Control Panel user for whom `can('view', $entry)` holds (Statamic's entry policy: a super user, or one who may view or edit the collection's entries in the entry's site). Any other user gets a 403, and an id that is not an entry of the campaign collection a 404.
+- **What it shows.** The campaign as last saved: the preflight result, then the subject and the compiled HTML part in a sandbox frame, then the plain-text part. When the campaign does not compile, only the preflight result, whose `campaign.compiles` blocker says why. Every value is escaped, and sits inside `v-pre`, because Statamic compiles a Blade page's markup as a Vue template.
+- **The framed email.** Served at `.../preview/email` with `Content-Security-Policy: default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, so the email runs no script and remote images learn no Control Panel address.

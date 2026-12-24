@@ -5,117 +5,122 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Http\Controllers;
 
 use Illuminate\Contracts\View\Factory as ViewFactory;
-use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
-use Statamic\Contracts\Tokens\Token as TokenContract;
-use Statamic\CP\LivePreview;
+use Statamic\Auth\User as AuthUser;
 use Statamic\Entries\Collection;
 use Statamic\Entries\Entry;
-use Statamic\Facades\Token;
-use Statamic\Tokens\Handlers\LivePreview as LivePreviewHandler;
+use Statamic\Facades\Entry as Entries;
+use Statamic\Facades\User;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
- * Serve a campaign's live preview targets: its compiled email, its plain-text part, and its preflight result.
+ * Show a campaign's preview in the Control Panel: its preflight result, its compiled email and its plain-text part.
  *
- * Each answers only a live preview token the Control Panel made for a campaign,
- * and uses the entry as the editor holds it, unsaved changes included. The token
- * is a bearer token, valid for an hour after the editor's last change, as for
- * Statamic's own live preview: without one there is nothing to show.
+ * The page previews the campaign as saved, and answers only a user who may view the
+ * entry. The email is served on its own route and framed, so its markup and styles
+ * stay out of the Control Panel's page.
  */
 final class CampaignPreviewController
 {
     /**
-     * The preview parts, which are the route's `part` values.
-     *
-     * @var list<string>
+     * The content security policy of the framed email: no scripts, forms or frames, and images and inline styles only.
      */
-    public const array PARTS = ['email', 'text', 'preflight'];
+    private const string POLICY = "default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
     /**
-     * The content security policy of every preview: no scripts, forms or frames, and images and inline styles only.
+     * The preview page: the preflight result, the framed email and the plain-text part.
      *
-     * It sets no `frame-ancestors`, as Statamic's own live preview sets none for one
-     * site: the Control Panel that frames the preview may be on another origin.
-     */
-    private const string POLICY = "default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-
-    /**
-     * Show one part of the campaign the request's live preview token holds.
-     *
-     * @param  Request  $request  The request, carrying the token in its `token` query value.
      * @param  CampaignCompiler  $compiler  The compiler.
      * @param  CampaignPreflight  $preflight  The preflight check.
-     * @param  string  $part  `email`, `text` or `preflight`.
+     * @param  string  $id  The campaign entry's id.
      *
-     * @throws NotFoundHttpException When the request has no live preview token of a campaign.
+     * @throws NotFoundHttpException When there is no campaign of that id.
+     * @throws AccessDeniedHttpException When the user may not view it.
      */
-    public function __invoke(Request $request, CampaignCompiler $compiler, CampaignPreflight $preflight, string $part): Response
+    public function show(CampaignCompiler $compiler, CampaignPreflight $preflight, string $id): View
     {
-        $entry = self::campaign($request);
-        $result = $preflight->check($entry);
-
-        // The email and its text part, or the preflight result when the campaign does not compile
-        if ($part !== 'preflight') {
-            try {
-                $campaign = $compiler->compile($entry);
-
-                return $part === 'text'
-                    ? self::respond($campaign->text, 'text/plain')
-                    : self::respond($campaign->html->html, 'text/html');
-            } catch (InvalidArgumentException) {
-                // Fall through to the result, which says why
-            }
-        }
+        $entry = self::campaign($id);
+        $name = $entry->value('title');
 
         /** @var view-string $view The add-on's own view, which a host may override but not remove. */
-        $view = 'aether-email-builder::preview.preflight';
+        $view = 'aether-email-builder::preview.show';
 
-        return self::respond(app(ViewFactory::class)->make($view, ['result' => $result])->render(), 'text/html');
+        return app(ViewFactory::class)->make($view, [
+            'title' => is_scalar($name) && (string) $name !== '' ? __('Preview').': '.$name : __('Preview'),
+            'entry' => $entry,
+            'result' => $preflight->check($entry),
+            'compiled' => self::compiled($compiler, $entry),
+        ]);
     }
 
     /**
-     * The campaign entry the request's live preview token holds.
+     * The compiled email alone, to be framed by the preview page.
      *
-     * @param  Request  $request  The request.
+     * @param  CampaignCompiler  $compiler  The compiler.
+     * @param  string  $id  The campaign entry's id.
      *
-     * @throws NotFoundHttpException When the token is missing, is not a live preview token, or holds something other than a campaign.
+     * @throws NotFoundHttpException When there is no campaign of that id, or it does not compile.
+     * @throws AccessDeniedHttpException When the user may not view it.
      */
-    private static function campaign(Request $request): Entry
+    public function email(CampaignCompiler $compiler, string $id): Response
     {
-        $value = $request->query('token');
-        $token = is_string($value) && $value !== '' ? Token::find($value) : null;
-        if (! $token instanceof TokenContract || $token->handler() !== LivePreviewHandler::class) {
-            throw new NotFoundHttpException('There is no live preview of a campaign here.');
+        $compiled = self::compiled($compiler, self::campaign($id));
+        if (! $compiled instanceof CompiledCampaign) {
+            throw new NotFoundHttpException('The campaign does not compile; its preflight result says why.');
         }
 
-        $item = app(LivePreview::class)->item($token);
-        $collection = $item instanceof Entry ? $item->collection() : null;
-        if (! $item instanceof Entry || ! $collection instanceof Collection || $collection->handle() !== ServiceProvider::campaignCollection()) {
-            throw new NotFoundHttpException('There is no live preview of a campaign here.');
-        }
-
-        return $item;
-    }
-
-    /**
-     * A preview response that may not run scripts or be cached, and that sends no referrer, so the token in its address goes nowhere.
-     *
-     * @param  string  $body  The response body.
-     * @param  string  $type  The media type, without its character set.
-     */
-    private static function respond(string $body, string $type): Response
-    {
-        return new Response($body, 200, [
-            'Content-Type' => "{$type}; charset=UTF-8",
+        return new Response($compiled->html->html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
             'Content-Security-Policy' => self::POLICY,
             'Cache-Control' => 'no-store, private',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'no-referrer',
         ]);
+    }
+
+    /**
+     * The campaign entry of an id, when the current user may view it.
+     *
+     * @param  string  $id  The entry's id.
+     *
+     * @throws NotFoundHttpException When there is no entry of that id in the campaign collection.
+     * @throws AccessDeniedHttpException When the user may not view it.
+     */
+    private static function campaign(string $id): Entry
+    {
+        $entry = Entries::find($id);
+        $collection = $entry instanceof Entry ? $entry->collection() : null;
+        if (! $entry instanceof Entry || ! $collection instanceof Collection || $collection->handle() !== ServiceProvider::campaignCollection()) {
+            throw new NotFoundHttpException('There is no campaign of that id.');
+        }
+
+        $user = User::current();
+        if (! $user instanceof AuthUser || ! $user->can('view', $entry)) {
+            throw new AccessDeniedHttpException('This campaign is not yours to view.');
+        }
+
+        return $entry;
+    }
+
+    /**
+     * The compiled campaign, or null when it does not compile, which its preflight result explains.
+     *
+     * @param  CampaignCompiler  $compiler  The compiler.
+     * @param  Entry  $entry  The campaign entry.
+     */
+    private static function compiled(CampaignCompiler $compiler, Entry $entry): ?CompiledCampaign
+    {
+        try {
+            return $compiler->compile($entry);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 }

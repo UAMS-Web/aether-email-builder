@@ -6,10 +6,11 @@ namespace UAMSWeb\Aether\EmailBuilder;
 
 use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
+use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
-use Statamic\Facades\Collection;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
+use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
@@ -49,12 +50,21 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The add-on's routes: its live preview targets, under the action route prefix.
+     * The add-on's Control Panel routes: a campaign's preview page and the email it frames.
      *
      * @var array<string, string>
      */
     protected $routes = [
-        'actions' => __DIR__.'/../routes/actions.php',
+        'cp' => __DIR__.'/../routes/cp.php',
+    ];
+
+    /**
+     * The entry action that opens a campaign's preview page.
+     *
+     * @var list<class-string<Action>>
+     */
+    protected $actions = [
+        PreviewCampaign::class,
     ];
 
     /**
@@ -137,17 +147,6 @@ class ServiceProvider extends AddonServiceProvider
                 $templates->register($handle, $template['label'], $template['layout'], $sets, $template['profile']);
             }
         }
-
-        // Offer the email, its text part and its preflight result beside the entry in live preview
-        $action = config('statamic.routes.action', '!');
-        $action = trim(is_string($action) ? $action : '!', '/');
-
-        $prefix = ($action === '' ? '' : '/'.$action).'/aether-email-builder/preview/';
-        Collection::addPreviewTargets(self::campaignCollection(), [
-            ['label' => 'Email', 'format' => $prefix.'email', 'refresh' => true],
-            ['label' => 'Plain text', 'format' => $prefix.'text', 'refresh' => true],
-            ['label' => 'Preflight', 'format' => $prefix.'preflight', 'refresh' => true],
-        ]);
 
         // Serve the written blueprints as the campaign collection's
         $directory = self::templateBlueprintDirectory();
