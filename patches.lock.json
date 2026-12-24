@@ -1,5 +1,5 @@
 {
-    "_hash": "fa37773a0a91fe1146e7380953d7aaa0251d82bc0d8a69725207406dedfdf7a6",
+    "_hash": "f0b327a41e787bc19a4092a72ad99e85542f19bc878423acc65f9a6ad02bdd91",
     "patches": {
         "pestphp/pest-plugin-mutate": [
             {
@@ -179,6 +179,48 @@
                 "description": "Tolerate a lost facade stub rename on Windows (temporary; see UAMS-Web/patches-orchestra-testbench-core#6)",
                 "url": "vendor/uams-web/patches-orchestra-testbench-core/patches/laravel-facade-stub-rename.patch",
                 "sha256": "491022a3a4977b9ab33597d71cd5dcd4c6ccfe69529b33b0aabee0df5090ee80",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ],
+        "statamic/cms": [
+            {
+                "package": "statamic/cms",
+                "description": "Add blueprint-aware collection create labels",
+                "url": "vendor/uams-web/patches-statamic-cms/patches/statamic-collection-create-label-blueprint.patch",
+                "sha256": "795ddc21d85270e1e2b642dd9ec5fa2a483ce5642bdb8623ecbf295f4da63278",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            },
+            {
+                "package": "statamic/cms",
+                "description": "Add blueprint-aware taxonomy create labels",
+                "url": "vendor/uams-web/patches-statamic-cms/patches/statamic-taxonomy-create-label-blueprint.patch",
+                "sha256": "97c8ac5b5de383513981adeb14c0c725beb1f74c22b832a630fddf9e263dd5fe",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            },
+            {
+                "package": "statamic/cms",
+                "description": "Resolve a collection blueprint served from an add-on directory by normalizing the namespace in makeBlueprintFromFile() (temporary; see UAMS-Web/uams-statamic#281; upstream: statamic/cms#15880, statamic/cms#15881)",
+                "url": "vendor/uams-web/patches-statamic-cms/patches/statamic-blueprint-namespace-slash.patch",
+                "sha256": "0b15638367a8a3fc3a6bd95ac840edea2c07887234d36e06cdca1ef91379ae11",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            },
+            {
+                "package": "statamic/cms",
+                "description": "Reset the Stache store's cached file items at the start of warm() so a warm after a query outside a warm does not index from a stale collection (temporary; see UAMS-Web/aether-wordpress-importer#618; upstream: statamic/cms#16022, statamic/cms#16024)",
+                "url": "vendor/uams-web/patches-statamic-cms/patches/statamic-stache-clear-file-items.patch",
+                "sha256": "10227d899f2e517d9d102ce66ada8460c9f59ad57dc7ce893fc49d5740c839f3",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"

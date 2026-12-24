@@ -148,10 +148,9 @@ it('defines a fieldset and a placeholder view for every email set', function (st
 })->with(array_keys(EmailSets::SETS));
 
 it('leaves a set named in email_blocks.disabled unregistered', function (): void {
-    // Boot the provider against a fresh registry with one set turned off
+    // Register the provider again, which binds a fresh registry, with one set turned off
     config(['aether-email-builder.email_blocks.disabled' => ['email_spacer']]);
-    app()->instance(EmailSets::class, new EmailSets);
-    new ServiceProvider(app())->bootAddon();
+    new ServiceProvider(app())->register();
 
     // Expect every other set, and not the one turned off
     $handles = app(EmailSets::class)->registry()->handles(BlockRegistry::SET);

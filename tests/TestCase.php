@@ -140,5 +140,18 @@ abstract class TestCase extends AddonTestCase
         // edition they require, are read per request and left to each test.
         $app['config']->set('statamic.api.enabled', true);
         $app['config']->set('statamic.graphql.enabled', true);
+
+        // Write the template blueprints to this worker's own directory, so parallel workers never share one
+        $app['config']->set('aether-email-builder.template_blueprint_directory', storage_path('framework/testing/aether-email-builder-blueprints-'.self::workerSuffix($_SERVER['TEST_TOKEN'] ?? null)));
+    }
+
+    /**
+     * The suffix that gives a parallel worker its own directory, or `serial` for a run with no workers.
+     *
+     * @param  mixed  $token  The parallel worker token, or null outside a parallel run.
+     */
+    private static function workerSuffix(mixed $token): string
+    {
+        return is_string($token) || is_int($token) ? (string) $token : 'serial';
     }
 }

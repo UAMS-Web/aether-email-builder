@@ -55,10 +55,46 @@ class EmailContent extends Bard
             return parent::config($key, $fallback);
         }
 
-        // Replace the sets with the registered email sets
-        $config = [...Arr::wrap(parent::config()), 'sets' => app(EmailSets::class)->registry()->grouped(BlockRegistry::SET)];
+        // Replace the sets with the registered email sets, narrowed to the field's allowed list
+        $config = Arr::wrap(parent::config());
+        $config['sets'] = self::allowedOnly(app(EmailSets::class)->registry()->grouped(BlockRegistry::SET), $config['allowed_sets'] ?? null);
 
         return $key === null ? $config : ($config[$key] ?? $fallback);
+    }
+
+    /**
+     * Keep only the sets a field allows, and the groups that still hold one.
+     *
+     * A template's blueprint names its allowed sets in the field's `allowed_sets`
+     * option, so the editor offers only those. It narrows what is offered, not what
+     * is saved: Bard keeps a saved set of any type, so whatever reads a campaign's
+     * content must not assume every set in it is allowed. A field with no list, or a
+     * list that is not an array, offers every email set.
+     *
+     * @param  array<string, array<string, mixed>>  $groups  The grouped sets config.
+     * @param  mixed  $allowed  The field's `allowed_sets` option.
+     * @return array<string, array<string, mixed>> The groups narrowed to the allowed sets.
+     */
+    private static function allowedOnly(array $groups, mixed $allowed): array
+    {
+        // Offer everything when the field names no list
+        if (! is_array($allowed)) {
+            return $groups;
+        }
+
+        $narrowed = [];
+        foreach ($groups as $handle => $group) {
+            // Keep the group's sets the list names
+            $sets = is_array($group['sets'] ?? null) ? $group['sets'] : [];
+            $kept = array_filter($sets, fn (mixed $set, int|string $setHandle): bool => in_array($setHandle, $allowed, true), ARRAY_FILTER_USE_BOTH);
+
+            // Drop a group with no set left
+            if ($kept !== []) {
+                $narrowed[$handle] = [...$group, 'sets' => $kept];
+            }
+        }
+
+        return $narrowed;
     }
 
     /**
