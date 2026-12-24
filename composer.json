@@ -1,12 +1,14 @@
 {
-    "name": "uams-web/statamic-addon-template",
-    "description": "Starting point for UAMS Statamic add-ons. Replace this description when you start an add-on from it.",
+    "name": "uams-web/aether-email-builder",
+    "description": "Email campaigns for Statamic: email-safe HTML built from page builder blocks, with preflight checks, preview and test sends.",
     "keywords": [
         "statamic",
-        "statamic-addon"
+        "statamic-addon",
+        "email",
+        "newsletter"
     ],
     "type": "statamic-addon",
-    "homepage": "https://github.com/UAMS-Web/statamic-addon-template",
+    "homepage": "https://github.com/UAMS-Web/aether-email-builder",
     "authors": [
         {
             "name": "UAMS Web Services"
@@ -17,27 +19,27 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/UAMS-Web/statamic-addon-template/issues",
-        "source": "https://github.com/UAMS-Web/statamic-addon-template"
+        "issues": "https://github.com/UAMS-Web/aether-email-builder/issues",
+        "source": "https://github.com/UAMS-Web/aether-email-builder"
     },
     "autoload": {
         "psr-4": {
-            "UAMSWeb\\AddonTemplate\\": "src/"
+            "UAMSWeb\\Aether\\EmailBuilder\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "UAMSWeb\\AddonTemplate\\Tests\\": "tests/"
+            "UAMSWeb\\Aether\\EmailBuilder\\Tests\\": "tests/"
         }
     },
     "extra": {
         "statamic": {
-            "name": "Statamic Addon Template",
-            "description": "Replace this description when you start an add-on from the template."
+            "name": "Aether Email Builder",
+            "description": "Build email-safe HTML campaigns from page builder blocks, with preflight checks, preview and test sends."
         },
         "laravel": {
             "providers": [
-                "UAMSWeb\\AddonTemplate\\ServiceProvider"
+                "UAMSWeb\\Aether\\EmailBuilder\\ServiceProvider"
             ]
         },
         "composer-exit-on-patch-failure": true
