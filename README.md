@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts; it previews, checks and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, and mails it as a test to a few addresses; it sends nothing to a list yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ php artisan vendor:publish --tag=aether-email-builder-config
 
 The add-on registers six email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
 
-Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`, which is a placeholder for now. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
+Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
 The image set takes the address of a hosted image and its alternative text; it does not pick from an asset container yet.
 
@@ -41,7 +41,7 @@ To turn a set off, list its handle in the published config. A handle listed in t
 
 ## Email templates
 
-A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view, `aether-email-builder::email.layouts.newsletter`, is a placeholder for now.
+A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view is `aether-email-builder::email.layouts.newsletter`.
 
 Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ. Each file it writes starts with a marker line, and it removes only marked files whose template is gone. Because the add-on serves the collection's blueprints from that directory, Statamic no longer reads `resources/blueprints/collections/campaigns/`; a site that overrides a template's blueprint places it in `resources/blueprints/vendor/collections/campaigns/`, which then bypasses the template's set list.
 
@@ -154,10 +154,49 @@ public function boot(): void
 A campaign entry's actions include **Preview email**, which opens the campaign's preview page in the Control Panel. The page shows the campaign as last saved:
 
 - **Preflight**: every blocker and warning, with its rule and authority;
-- **Email**: the subject and the compiled HTML part, framed with no scripts;
-- **Plain text**: the plain-text part.
+- **Email**: the subject, then the compiled HTML part framed with no scripts, or its plain-text part.
 
-A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+A toolbar above the email chooses what it shows. Each choice is a link, so the toolbar works from the keyboard and needs no script:
+
+- **Show**: the framed email, or the plain-text part;
+- **Width**: desktop, the full width of the preview column, or mobile, 375 pixels, narrower than the email's 620-pixel breakpoint;
+- **Color scheme**: light or dark. The frame shows the scheme chosen whatever the viewer's own setting, by turning the email's dark-mode styles on or off;
+- **Download**: the compiled HTML and the plain-text part as files named from the campaign's slug (`spring-news.html`, `spring-news.txt`, or `campaign` when there is no slug), offered whatever the preflight result. Each file is stamped as a preview so it cannot go out as the campaign without the preflight gate: the HTML carries a preview banner like the test send's, the text starts with a preview notice, and both carry the sample unsubscribe address (`https://unsubscribe.example.invalid/test`) in place of the placeholder. The dark-mode styles are left to the reader's client.
+
+A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached, in a frame whose sandbox allows nothing. The page shows the campaign as last saved; showing edits before they are saved is #40.
+
+## Test send
+
+A campaign entry's actions include **Send test email**, which mails the campaign, as last saved, to the addresses typed into its form: the signed-in user's own by default, and at most five (`test_send.max_recipients`). It sends through the host's configured mailer, never to a list, and sends each address its own message, so no recipient sees the others.
+
+The message is marked as a test so it cannot be mistaken for a real send:
+
+- its subject starts with `[Test] `;
+- its HTML part has a banner at the top of the campaign, after the hidden preheader where there is one, so an inbox still shows the preheader;
+- its plain-text part is the campaign's own.
+
+The unsubscribe placeholder, which the sending service fills for a real send, is filled with a sample address in a reserved domain (`https://unsubscribe.example.invalid/test`). The add-on has no merge tags yet.
+
+A test writes nothing: the campaign is not saved and no send is recorded. A campaign with preflight blockers can still be tested; one that does not compile is refused with the reason. When the mailer fails, the editor is told so plainly and the mailer's own error goes to the site's log.
+
+The action needs the **Send campaign test emails** permission (`send campaign test emails`, in the role editor's Email Builder group) as well as viewing the campaign; a super user has it. Each user may send ten tests an hour (`test_send.per_hour`); a test past the limit is refused with the minutes left, and one the mailer failed to send does not count. The action runs only on entries in the campaign collection.
+
+```php
+// config/aether-email-builder.php
+'test_send' => [
+    'max_recipients' => 5,
+    'per_hour' => 10,
+],
+```
+
+## Dispatchers
+
+A dispatcher hands a checked, compiled campaign to a sending service, after the preflight gate, approval and freezing. The add-on ships and tests exactly two:
+
+- **Sendy**: creates and sends the campaign through a Sendy install's API, to Sendy lists ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18));
+- **Laravel mailer**: sends a one-off campaign through the host's configured mailer, to a set of addresses ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)).
+
+No other dispatcher is shipped. Neither is released yet, so the add-on sends nothing today. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
 
 ## License
 
