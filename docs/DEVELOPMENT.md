@@ -83,6 +83,27 @@ php artisan test vendor/uams-web/aether-email-builder/tests/Feature/HostRegister
 
 The add-on's dev patches for `pestphp/pest-plugin-mutate` must not touch the host, so they are declared in a root-only `patches.json`, never in `extra.patches`. Composer copies a package's `extra` block into the host's `composer.lock`, and `cweagans/composer-patches` reads `extra.patches` back out of it for every package the host requires, so a host running that plugin alongside `pest-plugin-mutate` would try to apply them. The plugin has no such path for a dependency's `patches.json`, and the file is left out of the dist archive.
 
+## Browser screenshots of the compiled emails
+
+`npm run test:browser` screenshots each golden compiled email under `tests/Fixtures/email/` in Chromium, at 375 and 700 pixels wide, in light and in dark mode (`prefers-color-scheme`), and compares each with its baseline in `tests/Browser/screenshots/` (`tests/Browser/emails.spec.js`). Every request is refused, so remote images show as a client that blocks images shows them. The chain's `browser-tests` job runs it in CI on `ubuntu-latest`.
+
+**The baselines are made on that Linux runner only.** A screenshot depends on the platform's fonts and rendering, so each baseline's file name ends in `-linux`, and a run on Windows or macOS finds no baseline rather than a false difference: it fails, and writes its own `-win32` or `-darwin` images beside the baselines, which `.gitignore` keeps out of commits. Any changed pixel fails the check (`maxDiffPixels: 0`, `threshold: 0`). To refresh them after an intended change to a template or the compiler, once the golden files are updated:
+
+1. Push the branch.
+2. Run the **Browser baselines** workflow on it (Actions tab, or `gh workflow run browser-baselines.yml --ref <branch>`), or add the `browser-baselines` label to its pull request. The label runs it once each time it is added, so remove it and add it again for another refresh.
+3. Replace the baselines with its `browser-baselines` artifact, which holds the whole set written afresh: `rm -rf tests/Browser/screenshots && gh run download <run-id> -n browser-baselines -D tests/Browser/screenshots`. Check each changed image shows the change you meant, and commit the folder.
+
+A change of the runner image, or of Chromium through a Playwright update, can change every screenshot; refresh the same way, and say in the pull request why the images changed.
+
+**What the screenshots cannot see.** They are Chromium's rendering, not a mail client's:
+
+- Outlook for Windows draws with Word's engine: the `<!--[if mso]>` ghost tables and the button markup it reads are never drawn here.
+- Gmail rewrites and strips CSS, ignores some `<style>` rules and media queries, and clips a long message; none of that happens here.
+- Forced dark mode: Outlook.com and the Gmail apps invert or rewrite colors themselves rather than reading the `prefers-color-scheme` palette, and Apple Mail has its own handling. Only the add-on's own dark palette is shown.
+- Images are always blocked here, so an image's own rendering, and a client that shows images, are not checked.
+
+Those are checked in real clients at release (#43), as `docs/DECISIONS.md` records.
+
 ## Platforms
 
 The procedure above was measured on Windows 11 with PHP 8.4 for `statamic-multisite-forms`. The host would be created the same way under Herd on a Mac; whether the path repository symlinks there is expected but not measured. Record what you measure on each platform here.

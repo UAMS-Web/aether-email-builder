@@ -147,3 +147,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Statamic's live preview targets: live preview shows only for a collection that has a route, so each host would have to give campaigns a route, and published campaigns would get a page on the site. Giving the collection a route with the add-on's own page only as a later follow-up: it makes the preview depend on host setup first. Hooking the page into live preview where a host does give the collection a route, which would also show unsaved changes, is a separate, later ticket.
 
 **Companion.** The preview toolbar (widths, dark mode, download) is #7.
+
+## 2026-12-24: Rendered email is checked by browser screenshots in the gate, and in real clients at release (#13)
+
+**Decision.** The gate screenshots each golden compiled email in Chromium at a phone and a desktop width, in light and dark mode, and fails when a screenshot differs from its baseline (#42). Once the test-send action exists (#8), the release owner sends a test message to a short list of real client accounts and records the result (#43). A paid rendering service is bought only when a template change needs real client coverage, and the first rendering defect found in Outlook for Windows or Gmail is the trigger.
+
+**Why.** Screenshots are automated, free, and catch a layout or dark-mode palette change the byte-for-byte golden files cannot show as drawn. The services priced on 2026-12-24 (Mailgun Inspect from $99 a month for 1,000 previews, Mailosaur's preview add-on from $25 a month, Litmus unpublished) cost a subscription for coverage not yet needed.
+
+**Rejected.** A paid rendering service from the start: a monthly subscription and an external dependency on every release before any template needs it. Playwright alone: Outlook for Windows and Gmail would go unchecked forever.
+
+**Residual.** Until a real client is used, rendering defects in Outlook for Windows, Gmail's rewriting and clipping, and forced dark-mode inversion go unseen.
