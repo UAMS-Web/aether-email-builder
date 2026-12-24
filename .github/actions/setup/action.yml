@@ -20,9 +20,9 @@ runs:
         php-version: ${{ inputs.php-version }}
         coverage: ${{ inputs.coverage }}
         # Composer checks the lock against the installed extensions. league/flysystem-local needs
-        # ext-fileinfo, and the spreadsheet packages the page builder pulls in need ext-gd; the
-        # Windows runner image of setup-php enables neither by default.
-        extensions: fileinfo, gd
+        # ext-fileinfo, and the spreadsheet packages the page builder pulls in need ext-gd and
+        # ext-zip; the Windows runner image of setup-php enables none of the three by default.
+        extensions: fileinfo, gd, zip
         tools: composer:v2
 
     - name: Determine Composer cache directory
