@@ -1,0 +1,56 @@
+name: Browser baselines
+
+# Refreshes the browser screenshots of the golden compiled emails (UAMS-Web/aether-email-builder#42)
+# on the same Linux runner image the `browser-tests` job in ci.yml compares them on. A screenshot
+# depends on the platform's fonts and rendering, so a baseline made on Windows or macOS would not
+# match the runner's. Run it on a branch from the Actions tab (or `gh workflow run`), or add the
+# `browser-baselines` label to the branch's pull request; then download the `browser-baselines`
+# artifact, replace tests/Browser/screenshots with it, and commit. The label works before this file
+# is on `main`, which a dispatch needs. The steps are in docs/DEVELOPMENT.md.
+#
+# Budget kill-switch: the job carries the RUN_REMOTE_CI gate ci.yml's header describes.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  baselines:
+    name: Browser baselines (refresh)
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'workflow_dispatch' || github.event.label.name == 'browser-baselines') && vars.RUN_REMOTE_CI != 'false'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # npm ci links @statamic/cms from vendor/, so Composer installs first.
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Pin npm to the engines floor
+        run: npm install -g npm@^11.10.0
+
+      - run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # Every baseline is written afresh, so one whose email was removed does not linger
+      - name: Write the baselines
+        run: |
+          rm -rf tests/Browser/screenshots
+          npm run test:browser:update
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browser-baselines
+          path: tests/Browser/screenshots/
+          if-no-files-found: error

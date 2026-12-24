@@ -26,6 +26,11 @@ use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 final class EmailCompiler
 {
     /**
+     * The media query that holds the dark palette, which the preview turns on or off to show the scheme chosen.
+     */
+    public const string DARK_MEDIA_QUERY = '@media (prefers-color-scheme: dark)';
+
+    /**
      * The width of the email's content column, in pixels.
      */
     public const int WIDTH = 600;
@@ -393,7 +398,7 @@ final class EmailCompiler
         return implode("\n", [
             ':root { color-scheme: light dark; supported-color-schemes: light dark; }',
             '@media only screen and (max-width: 620px) { .aeb-container { width: 100% !important; } .aeb-column { max-width: 100% !important; width: 100% !important; } .aeb-cell { padding-left: 16px !important; padding-right: 16px !important; } }',
-            "@media (prefers-color-scheme: dark) { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } .aeb-site-name { color: {$d['heading']} !important; } .aeb-parent, .aeb-footer-text { color: {$d['text']} !important; } .aeb-footer-text a { color: {$d['link']} !important; } }",
+            self::DARK_MEDIA_QUERY." { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } .aeb-site-name { color: {$d['heading']} !important; } .aeb-parent, .aeb-footer-text { color: {$d['text']} !important; } .aeb-footer-text a { color: {$d['link']} !important; } }",
         ]);
     }
 }

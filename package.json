@@ -9,9 +9,12 @@
         "dev": "vite",
         "build": "vite build",
         "spell": "node scripts/spell.mjs",
-        "test:scripts": "vitest run"
+        "test:scripts": "vitest run",
+        "test:browser": "playwright test",
+        "test:browser:update": "playwright test --update-snapshots=all"
     },
     "devDependencies": {
+        "@playwright/test": "^1.66.1",
         "@statamic/cms": "file:vendor/statamic/cms/resources/dist-package",
         "cspell": "^10.7.0",
         "laravel-vite-plugin": "^3.2.1",

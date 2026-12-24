@@ -1,19 +1,41 @@
-One entry per symptom, as you meet it: the message or behavior, its cause, and the fix.
+One entry per symptom: the message or behavior, its cause, and the fix.
 
-- [A symptom as the reader meets it](#a-symptom-as-the-reader-meets-it)
+- [`Undefined array key 0` when opening the campaigns collection](#undefined-array-key-0-when-opening-the-campaigns-collection)
+- [The site stops at boot naming an email set](#the-site-stops-at-boot-naming-an-email-set)
+- [A campaign will not save, naming a set](#a-campaign-will-not-save-naming-a-set)
 - [Fixed](#fixed)
 
-## A symptom as the reader meets it
+## `Undefined array key 0` when opening the campaigns collection
 
-The page does <what the reader sees>, and the log holds:
+The campaigns collection, or a new campaign, fails to load, and the log holds:
 
 ```text
-local.ERROR: <the exact message>
+local.ERROR: Undefined array key 0
 ```
 
-**Cause:** <why it happens.>
+**Cause:** the add-on serves the campaign blueprints from a blueprint namespace, and Statamic's namespace lookup fails this way before 6.45.0 (statamic/cms#15880, fixed by statamic/cms#15881).
 
-**Fix:** <what to change.>
+**Fix:** update `statamic/cms` to 6.45.0 or later, or apply `statamic-blueprint-namespace-slash.patch` from [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms).
+
+## The site stops at boot naming an email set
+
+Every page fails with a message like this one:
+
+```text
+The email template 'event' names the set 'email_quote', which is not an email set the field offers: it is unknown, or turned off by `aether-email-builder.email_blocks.disabled` or `aether-page-builder.sets.disabled`.
+```
+
+**Cause:** a template in the `templates` config, or one registered from a provider, names a set the Email Content field does not offer. The set is either misspelled or turned off in `email_blocks.disabled` or the page builder's `aether-page-builder.sets.disabled` list.
+
+**Fix:** correct the set handle, or remove it from the template, or turn the set back on. The handles are `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`.
+
+## A campaign will not save, naming a set
+
+Saving a campaign fails with a message like `The set 'email_image' is not one this template allows.`
+
+**Cause:** the content holds a set its template does not allow, for example after a set was removed from the template.
+
+**Fix:** remove that block from the campaign, or add the set back to the template.
 
 ## Fixed
 
