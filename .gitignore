@@ -11,3 +11,9 @@ node_modules/
 
 # JUnit reports written for the band checks
 /junit-*.xml
+
+# Playwright output; the baselines live in tests/Browser/screenshots and are kept
+/test-results/
+# Screenshots a local run writes on Windows or macOS; only the Linux baselines are kept
+/tests/Browser/screenshots/*-win32.png
+/tests/Browser/screenshots/*-darwin.png

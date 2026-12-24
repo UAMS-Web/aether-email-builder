@@ -92,4 +92,12 @@ return [
         'words_per_image' => 50,
     ],
 
+    // The test send: `max_recipients`, the most addresses one test may go to, and `per_hour`, the
+    // most tests one user may send in an hour. Each is a positive whole number. A test goes
+    // through the host's configured mailer to the typed addresses only, never to a list.
+    'test_send' => [
+        'max_recipients' => 5,
+        'per_hour' => 10,
+    ],
+
 ];

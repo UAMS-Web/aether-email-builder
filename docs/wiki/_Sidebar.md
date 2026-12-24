@@ -5,10 +5,6 @@
 - [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation)
 - [Walkthrough](Walkthrough.md)
 
-**Guides**
-
-- [Task guide](Task-guide.md)
-
 **Troubleshooting**
 
 - [Troubleshooting](Troubleshooting.md)
@@ -16,6 +12,7 @@
 **Reference**
 
 - [Reference](Reference.md)
+- [Dispatchers](Dispatchers.md)
 - [README](https://github.com/UAMS-Web/aether-email-builder#readme)
 
 **Project**

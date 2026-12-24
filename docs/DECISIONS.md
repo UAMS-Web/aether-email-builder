@@ -147,3 +147,33 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Statamic's live preview targets: live preview shows only for a collection that has a route, so each host would have to give campaigns a route, and published campaigns would get a page on the site. Giving the collection a route with the add-on's own page only as a later follow-up: it makes the preview depend on host setup first. Hooking the page into live preview where a host does give the collection a route, which would also show unsaved changes, is a separate, later ticket.
 
 **Companion.** The preview toolbar (widths, dark mode, download) is #7.
+
+## 2026-12-24: Rendered email is checked by browser screenshots in the gate, and in real clients at release (#13)
+
+**Decision.** The gate screenshots each golden compiled email in Chromium at a phone and a desktop width, in light and dark mode, and fails when a screenshot differs from its baseline (#42). Once the test-send action exists (#8), the release owner sends a test message to a short list of real client accounts and records the result (#43). A paid rendering service is bought only when a template change needs real client coverage, and the first rendering defect found in Outlook for Windows or Gmail is the trigger.
+
+**Why.** Screenshots are automated, free, and catch a layout or dark-mode palette change the byte-for-byte golden files cannot show as drawn. The services priced on 2026-12-24 (Mailgun Inspect from $99 a month for 1,000 previews, Mailosaur's preview add-on from $25 a month, Litmus unpublished) cost a subscription for coverage not yet needed.
+
+**Rejected.** A paid rendering service from the start: a monthly subscription and an external dependency on every release before any template needs it. Playwright alone: Outlook for Windows and Gmail would go unchecked forever.
+
+**Residual.** Until a real client is used, rendering defects in Outlook for Windows, Gmail's rewriting and clipping, and forced dark-mode inversion go unseen.
+
+## 2026-12-24: The add-on ships the Sendy and Laravel mailer dispatchers only, behind a documented contract (#14)
+
+**Decision.** The add-on ships and tests two dispatchers: Sendy for list campaigns (#18) and the Laravel mailer for one-off sends (#21). Every dispatcher keeps one documented contract (the wiki's Dispatchers page): it receives a frozen send record after the preflight gate and approval, sends it unchanged, returns the service's reference, and reports a refused or uncertain failure. A host or a later release can add a service to that contract without changing the add-on.
+
+**Why.** Sendy is the subscriber system of record the first organization already runs, and the mailer covers the one-off sends that today leave through a desktop client with no gate. Keeping the gate outside the dispatcher means no service can bypass it.
+
+**Rejected.** An export-only package, which downloads the compiled files: it lets a campaign leave the app without the preflight gate. API dispatchers for Mailchimp and Constant Contact: each brings its own list, suppression and campaign model, and an API that changes, and no organization has asked for one yet.
+
+**Residual.** When a second organization asks for another service, the choice is revisited against its real requirements.
+
+## 2026-12-24: The preview toolbar is links, and the frame forces the scheme chosen (#7)
+
+**Decision.** The preview page's choices (email or plain text, desktop or mobile width, light or dark) are links that carry the choice in the query string, rendered by the server, so the page runs no script of its own. The framed email turns its dark-mode media query on for dark and off for light, so the frame shows the chosen scheme whatever the viewer's own setting. Mobile is 375 pixels, below the email's 620-pixel breakpoint.
+
+**Why.** Statamic compiles a Blade page as a Vue template and drops a script in it, so a scripted toolbar would mean a Vue component and a rebuilt bundle for three choices that a link already makes keyboard operable and accessibly named. A frame left to the viewer's preference showed the dark email under the Light choice for anyone whose browser prefers dark.
+
+**Downloads.** The compiled HTML and text download whatever the preflight result, each stamped as a preview: a banner in the HTML like the test send's, a notice before the text, and the sample unsubscribe address in place of the placeholder in both. Josh ruled on this on #7, against the export-only path the #14 entry rejected; the stamping is shared with the test send.
+
+**Rejected.** A Vue component with tabs and a resizable frame: more code and a build step, for no choice a link cannot make. Setting `color-scheme` on the frame element to reach the email's media query: browsers differ on whether a framed document follows it, and the server-side switch is the same in every browser. Downloading only when preflight has no blockers: reviewers of a draft could not download it. Downloading the files unchanged: a campaign could leave the app without the preflight gate.

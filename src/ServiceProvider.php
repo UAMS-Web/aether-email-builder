@@ -8,9 +8,11 @@ use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
 use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
+use Statamic\Facades\Permission;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
@@ -50,7 +52,7 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The add-on's Control Panel routes: a campaign's preview page and the email it frames.
+     * The add-on's Control Panel routes: a campaign's preview page, the email it frames, and its parts as downloads.
      *
      * @var array<string, string>
      */
@@ -59,12 +61,13 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The entry action that opens a campaign's preview page.
+     * The entry actions: opening a campaign's preview page, and mailing it as a test.
      *
      * @var list<class-string<Action>>
      */
     protected $actions = [
         PreviewCampaign::class,
+        SendTestEmail::class,
     ];
 
     /**
@@ -135,6 +138,15 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon(): void
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
+
+        // Offer the test-send permission on the role editor, apart from viewing a campaign
+        Permission::extend(static function (): void {
+            Permission::group('aether_email_builder', __('Email Builder'), static function (): void {
+                Permission::register(SendTestEmail::PERMISSION)
+                    ->label(__('Send campaign test emails'))
+                    ->description(__('Mail a campaign, as saved, to a few addresses as a test.'));
+            });
+        });
 
         // Register the site's configured templates, which may replace a built-in one
         $this->registerConfiguredTemplates($templates, config('aether-email-builder.templates', []));

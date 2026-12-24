@@ -93,6 +93,12 @@ jobs:
       # source. It never gates. `tests/Unit` boots nothing; no other directory is measured yet.
       changed-tests: true
       changed-tests-paths: tests/Unit
+      # Screenshots of the golden compiled emails at two widths in light and dark mode, compared with
+      # the baselines in tests/Browser/screenshots (`npm run test:browser`). The chain runs it on
+      # `ubuntu-latest`, the image the baselines are made on; `browser-baselines.yml` refreshes them.
+      browser-tests: true
+      # Node 22 ships npm 10, below the `engines.npm` floor `.npmrc` enforces.
+      npm-version: ^11.10.0
 
   # Not in the chain: the repository's decision log has an order a person can break by hand.
   decision-log:
