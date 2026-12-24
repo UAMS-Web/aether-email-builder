@@ -177,11 +177,10 @@ it('lists each template with its handle, layout view and allowed sets', function
         throw new RuntimeException('The command ran without a pending command to assert on.');
     }
 
-    $command->expectsOutputToContain('aether-email-builder::email.layouts.newsletter')
-        ->expectsOutputToContain('emails.layouts.event')
-        ->expectsOutputToContain('email_heading, email_button')
-        ->expectsOutputToContain('events')
-        ->assertSuccessful();
+    $command->expectsTable(['Handle', 'Label', 'Layout', 'Allowed sets', 'Profile'], [
+        ['newsletter', 'Newsletter', 'aether-email-builder::email.layouts.newsletter', implode(', ', array_keys(EmailSets::SETS)), 'newsletter'],
+        ['event', 'Event invitation', 'emails.layouts.event', 'email_heading, email_button', 'events'],
+    ])->assertSuccessful();
 });
 
 it('removes the blueprint of a template that is no longer registered', function (): void {
