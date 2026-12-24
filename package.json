@@ -1,5 +1,5 @@
 {
-    "name": "statamic-addon-template",
+    "name": "aether-email-builder",
     "private": true,
     "type": "module",
     "engines": {

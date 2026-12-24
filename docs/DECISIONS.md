@@ -65,3 +65,13 @@ Oldest first, one entry per closed decision, so **a new entry is appended to the
 **Rejected.** Linux only, which leaves both guards untested where they matter. Windows and macOS legs: no failure that only macOS shows is on record.
 
 **Companion.** `UAMS-Web/statamic-addon-template#201`.
+
+## 2026-12-23: The add-on's name, namespace and starting revision (#1)
+
+**Decision.** The package is `uams-web/aether-email-builder`, its display name `Aether Email Builder`, and its namespace `UAMSWeb\Aether\EmailBuilder`, mapped to `src/`. It started from the add-on template at `1c96701`, which the first commit of #1 records. The README tests that pin the template's own instructions were removed with the template's README; the tests that pin what any add-on's README states stay.
+
+**Why.** Every add-on in the Aether ecosystem sits under `UAMSWeb\Aether\`, and no package owns an email family level, so the product sits directly under it. The template's README tests check text that only the template's README carries.
+
+**Rejected.** A family level such as `UAMSWeb\Aether\Email\Builder`: no second email package exists to share it. Keeping the template's README text so its tests pass: the README would describe the template, not the add-on.
+
+**Companion.** `UAMS-Web/aether-email-builder#1`.
