@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Templates;
+
+use RuntimeException;
+use Statamic\Facades\YAML;
+
+/**
+ * Writes one campaign blueprint per registered template, so the blueprint is the lock.
+ *
+ * Statamic lists a collection's blueprints from YAML files only, so the blueprints
+ * are written to a directory the add-on owns, which the provider serves as the
+ * campaign collection's blueprint namespace. A file is rewritten only when its
+ * content changes, and a file for a template no longer registered is removed.
+ */
+final class TemplateBlueprints
+{
+    /**
+     * The handle of the field that holds a campaign's email content.
+     */
+    public const string CONTENT_FIELD = 'email_builder';
+
+    /**
+     * The blueprint contents of a template.
+     *
+     * @param  EmailTemplate  $template  The template.
+     * @param  int  $order  The template's position in the picker, starting at 1.
+     * @return array<string, mixed> The contents Statamic reads from a blueprint file.
+     */
+    public static function contents(EmailTemplate $template, int $order): array
+    {
+        return [
+            'title' => $template->label,
+            'order' => $order,
+            'tabs' => [
+                'main' => [
+                    'display' => 'Main',
+                    'sections' => [[
+                        'fields' => [
+                            ['handle' => 'title', 'field' => ['type' => 'text', 'display' => 'Title', 'validate' => ['required']]],
+                            ['handle' => self::CONTENT_FIELD, 'field' => [
+                                'type' => 'aether_email_content',
+                                'display' => 'Content',
+                                'allowed_sets' => $template->sets,
+                            ]],
+                        ],
+                    ]],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Write the blueprint of every template to a directory, and remove the others.
+     *
+     * @param  string  $directory  The directory the campaign blueprints are served from.
+     * @param  list<EmailTemplate>  $templates  The registered templates, in picker order.
+     *
+     * @throws RuntimeException When the directory or a file cannot be written.
+     */
+    public static function write(string $directory, array $templates): void
+    {
+        // Create the directory on first use
+        if (! is_dir($directory) && ! @mkdir($directory, 0o755, true) && ! is_dir($directory)) {
+            throw new RuntimeException("The email template blueprint directory '{$directory}' cannot be created.");
+        }
+
+        // Write each template's blueprint when its content differs
+        $written = [];
+        foreach ($templates as $index => $template) {
+            $path = $directory.'/'.$template->handle.'.yaml';
+            $yaml = YAML::dump(self::contents($template, $index + 1));
+            $written[] = $path;
+
+            if (is_file($path) && file_get_contents($path) === $yaml) {
+                continue;
+            }
+
+            // Write beside the file, then move it into place, so a reader never sees half a file
+            $temporary = $path.'.'.bin2hex(random_bytes(4)).'.tmp';
+            if (file_put_contents($temporary, $yaml) === false || ! rename($temporary, $path)) {
+                @unlink($temporary);
+
+                throw new RuntimeException("The blueprint of the email template '{$template->handle}' cannot be written to '{$path}'.");
+            }
+        }
+
+        // Remove the blueprint of a template that is no longer registered
+        foreach (glob($directory.'/*.yaml') ?: [] as $path) {
+            if (! in_array($path, $written, true)) {
+                unlink($path);
+            }
+        }
+    }
+}

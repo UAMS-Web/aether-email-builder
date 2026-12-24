@@ -88,3 +88,12 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Companion.** None.
 
+## 2026-12-23: Templates are campaign blueprints written from a registry (#5)
+
+**Decision.** An `EmailTemplateRegistry` holds each template's handle, label, layout view, allowed sets and profile name, checked at registration against the sets the email content field offers. The add-on writes one blueprint per template to a directory of its own and serves that directory as the campaign collection's blueprint namespace, so the collection's blueprint picker is the template picker. Each blueprint's content field is the `aether_email_content` field with an `allowed_sets` list. The add-on reads `email_blocks.disabled` when it registers, so a template registered from any provider's `boot()` can be checked; the built-in templates and the configured ones are registered after every provider has booted, and the files are written once the application has booted.
+
+**Why.** Statamic lists a collection's blueprints from YAML files only, so a registry-built blueprint has to be a file to be offered when a campaign is created, and a namespace directory keeps the files out of the host's own `resources/blueprints`. Narrowing the one email content field keeps a single fieldtype behind every template. The namespace lookup fails with `Undefined array key 0` on Statamic before 6.45.0 (statamic/cms#15880); the add-on's own tests apply `uams-web/patches-statamic-cms`, as its sibling add-ons do, and the README names the patch for a host on an older release.
+
+**Rejected.** A fallback blueprint (`Blueprint::setFallback`): it serves one blueprint per collection, not one per template. Writing into the host's `resources/blueprints`: it puts files the add-on rewrites into the host's repository. A host can still override a template's blueprint at `resources/blueprints/vendor/collections/<collection>/<handle>.yaml`, which Statamic reads before the namespace directory; that is the host's own choice and is accepted. Raising the Statamic floor to 6.45.0: that move is not this add-on's to make alone.
+
+**Companion.** None.

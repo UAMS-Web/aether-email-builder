@@ -1,5 +1,5 @@
 {
-    "_hash": "fa37773a0a91fe1146e7380953d7aaa0251d82bc0d8a69725207406dedfdf7a6",
+    "_hash": "70128953ecfde7df232d84fbdb022a3adef386170c23ea20666283d12492c90c",
     "patches": {
         "pestphp/pest-plugin-mutate": [
             {
@@ -179,6 +179,18 @@
                 "description": "Tolerate a lost facade stub rename on Windows (temporary; see UAMS-Web/patches-orchestra-testbench-core#6)",
                 "url": "vendor/uams-web/patches-orchestra-testbench-core/patches/laravel-facade-stub-rename.patch",
                 "sha256": "491022a3a4977b9ab33597d71cd5dcd4c6ccfe69529b33b0aabee0df5090ee80",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ],
+        "statamic/cms": [
+            {
+                "package": "statamic/cms",
+                "description": "Resolve a collection blueprint served from an add-on directory by normalizing the namespace in makeBlueprintFromFile() (temporary; see UAMS-Web/uams-statamic#281; upstream: statamic/cms#15880, statamic/cms#15881)",
+                "url": "vendor/uams-web/patches-statamic-cms/patches/statamic-blueprint-namespace-slash.patch",
+                "sha256": "0b15638367a8a3fc3a6bd95ac840edea2c07887234d36e06cdca1ef91379ae11",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"

@@ -3,6 +3,9 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `email_blocks.disabled` | a list of email set handles | `[]` | Each listed set is not registered, so the Email Content field does not offer it. |
+| `campaign_collection` | a collection handle | `campaigns` | The collection whose blueprints are the registered templates. |
+| `templates` | templates by handle, each with `label`, `layout`, `sets` and an optional `profile` | `[]` | Each is registered beside the add-on's `newsletter` template. |
+| `template_blueprint_directory` | a directory path, or `null` | `null` | Where the templates' blueprints are written; `null` uses `storage/framework/aether-email-builder/blueprints`. |
 
 The page builder's `aether-page-builder.sets.disabled` list also turns off an email set it names, because the page builder's registry applies it to every instance, including the add-on's own.
 
@@ -10,7 +13,15 @@ The email set handles are `email_heading`, `email_text`, `email_button`, `email_
 
 ## The Email Content field
 
-The fieldtype `aether_email_content` is a Bard field that offers the registered email sets and no page builder set. A page builder field offers no email set.
+The fieldtype `aether_email_content` is a Bard field that offers the registered email sets and no page builder set. A page builder field offers no email set. Its `allowed_sets` option, a list of set handles, narrows it to those sets; a template's blueprint sets it to the template's sets.
+
+## Email templates
+
+The `EmailTemplateRegistry` holds the templates, each with a handle, a label, a layout view, its allowed sets and a preflight profile name. The add-on registers `newsletter`, which allows every email set and uses the profile `newsletter`. Each template becomes a blueprint of the campaign collection, with a `title` field and a `Content` field (`email_builder`) offering exactly its sets. A set a template names that is unknown, or turned off by either disabled list, stops the boot with a message naming it.
+
+`php artisan aether-email-builder:templates` prints each template's handle, label, layout view, allowed sets and profile.
+
+On Statamic before 6.45.0, the campaign blueprints load only with the patch `statamic-blueprint-namespace-slash.patch` from `uams-web/patches-statamic-cms` applied.
 
 ## Example
 
@@ -19,6 +30,9 @@ The fieldtype `aether_email_content` is a Bard field that offers the registered 
 return [
     'email_blocks' => [
         'disabled' => ['email_spacer'],
+    ],
+    'templates' => [
+        'memo' => ['label' => 'Memo', 'layout' => 'emails.layouts.memo', 'sets' => ['email_heading', 'email_text']],
     ],
 ];
 ```

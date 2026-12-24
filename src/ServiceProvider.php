@@ -4,19 +4,39 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
+use InvalidArgumentException;
+use Statamic\Facades\Blueprint;
 use Statamic\Providers\AddonServiceProvider;
+use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
+use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
 /**
  * Service provider for the add-on.
  *
  * The host application discovers it through `extra.laravel.providers` in
- * `composer.json`. It shares the {@see EmailSets} registry and fills it at boot.
+ * `composer.json`. It shares the {@see EmailSets} registry, which it fills when it
+ * registers, and the {@see EmailTemplateRegistry}, whose templates it serves as the
+ * campaign collection's blueprints.
  * Statamic finds the email content fieldtype, each set's fieldset and the
  * views in the add-on's `src` and `resources` folders, the last two under the
  * `aether-email-builder` namespace, so none is listed here.
  */
 class ServiceProvider extends AddonServiceProvider
 {
+    /**
+     * The templates the add-on ships, by handle.
+     *
+     * @var array<string, array{label: string, layout: string, sets: list<string>, profile: string}>
+     */
+    public const array BUILT_IN_TEMPLATES = [
+        'newsletter' => [
+            'label' => 'Newsletter',
+            'layout' => 'aether-email-builder::email.layouts.newsletter',
+            'sets' => ['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer'],
+            'profile' => 'newsletter',
+        ],
+    ];
+
     /**
      * The Vite build of the Control Panel assets. `input` and `publicDirectory`
      * must match `vite.config.js`; the built files are committed under
@@ -44,16 +64,88 @@ class ServiceProvider extends AddonServiceProvider
     #[\Override]
     public function register(): void
     {
-        // Share one registry, so the fieldtype reads the sets the boot registered
+        // Share one set registry and one template registry
         $this->app->singleton(EmailSets::class);
+        $this->app->singleton(EmailTemplateRegistry::class);
+
+        // Fill the set registry now, so a template registered from any provider's boot() can be
+        // checked against it. The site's own config file is loaded by now; the add-on's default
+        // for the list, merged later, is empty.
+        $this->app->make(EmailSets::class)->register(config('aether-email-builder.email_blocks.disabled', []));
     }
 
     /**
-     * Register the email sets the config leaves on.
+     * Register the add-on's templates and the site's configured ones, and serve their blueprints.
+     *
+     * Statamic runs this once every provider has booted, so a template a site registered from
+     * its own provider's boot() is already in the registry, and the built-in template of the
+     * same handle is left to it.
      */
     public function bootAddon(): void
     {
-        // Fill the email registry, leaving out the handles the config turns off
-        $this->app->make(EmailSets::class)->register(config('aether-email-builder.email_blocks.disabled', []));
+        $templates = $this->app->make(EmailTemplateRegistry::class);
+
+        // Register the built-in templates a site has not registered itself
+        foreach (self::BUILT_IN_TEMPLATES as $handle => $template) {
+            if (! $templates->has($handle)) {
+                $templates->register($handle, $template['label'], $template['layout'], $template['sets'], $template['profile']);
+            }
+        }
+
+        // Register the site's configured templates
+        $this->registerConfiguredTemplates($templates, config('aether-email-builder.templates', []));
+
+        // Serve the written blueprints as the campaign collection's
+        $directory = self::templateBlueprintDirectory();
+        Blueprint::addNamespace('collections.'.self::campaignCollection(), $directory);
+
+        // Write them once the application has booted, after any later registration at boot
+        $this->app->booted(fn () => TemplateBlueprints::write($directory, $templates->all()));
+    }
+
+    /**
+     * The handle of the campaign collection.
+     */
+    public static function campaignCollection(): string
+    {
+        $handle = config('aether-email-builder.campaign_collection');
+
+        return is_string($handle) && $handle !== '' ? $handle : 'campaigns';
+    }
+
+    /**
+     * The directory the templates' blueprints are written to.
+     */
+    public static function templateBlueprintDirectory(): string
+    {
+        $directory = config('aether-email-builder.template_blueprint_directory');
+
+        return is_string($directory) && $directory !== '' ? rtrim($directory, '/\\') : storage_path('framework/aether-email-builder/blueprints');
+    }
+
+    /**
+     * Register the templates the site lists in its config.
+     *
+     * @param  EmailTemplateRegistry  $templates  The template registry.
+     * @param  mixed  $configured  The `aether-email-builder.templates` config value.
+     *
+     * @throws InvalidArgumentException When the list or an entry is not shaped as the config file describes.
+     */
+    private function registerConfiguredTemplates(EmailTemplateRegistry $templates, mixed $configured): void
+    {
+        // Refuse a value that is not a list of templates
+        if (! is_array($configured)) {
+            throw new InvalidArgumentException('The `aether-email-builder.templates` config is a list of templates by handle.');
+        }
+
+        foreach ($configured as $handle => $template) {
+            // Refuse an entry missing a part the config file names
+            if (! is_string($handle) || ! is_array($template) || ! is_string($template['label'] ?? null) || ! is_string($template['layout'] ?? null) || ! is_array($template['sets'] ?? null)) {
+                throw new InvalidArgumentException("The email template '{$handle}' in `aether-email-builder.templates` needs a `label`, a `layout` and a list of `sets`.");
+            }
+
+            $profile = $template['profile'] ?? 'default';
+            $templates->register($handle, $template['label'], $template['layout'], $template['sets'], is_string($profile) ? $profile : 'default');
+        }
     }
 }

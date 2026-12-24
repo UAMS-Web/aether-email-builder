@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets and the field that offers them. It compiles, previews and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles, previews and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -38,6 +38,35 @@ To turn a set off, list its handle in the published config. A handle listed in t
     'disabled' => ['email_spacer'],
 ],
 ```
+
+## Email templates
+
+A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view, `aether-email-builder::email.layouts.newsletter`, is a placeholder for now.
+
+Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ.
+
+A site adds a template in the config, or from a provider's `boot()`:
+
+```php
+// config/aether-email-builder.php
+'templates' => [
+    'event' => [
+        'label' => 'Event invitation',
+        'layout' => 'emails.layouts.event',
+        'sets' => ['email_heading', 'email_text', 'email_button'],
+        'profile' => 'default',
+    ],
+],
+```
+
+```php
+app(\UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry::class)
+    ->register('event', 'Event invitation', 'emails.layouts.event', ['email_heading', 'email_text', 'email_button']);
+```
+
+A template registered from a provider under the handle `newsletter` replaces the add-on's own. A set a template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
+
+On a site running a Statamic release before 6.45.0, the campaign collection's blueprints fail to load with `Undefined array key 0` unless the site applies the patch in [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms) (`statamic-blueprint-namespace-slash.patch`, upstream statamic/cms#15881).
 
 ## License
 

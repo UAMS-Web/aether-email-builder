@@ -34,4 +34,27 @@ return [
 
     ],
 
+    // The handle of the collection whose entries are campaigns. Each registered template is
+    // served as one of its blueprints, so the collection's blueprint picker is the template
+    // picker. Create the collection in your site; the add-on supplies only its blueprints.
+    'campaign_collection' => 'campaigns',
+
+    // Templates your site adds beside the add-on's own, by handle, such as:
+    //
+    //     'event' => [
+    //         'label' => 'Event invitation',
+    //         'layout' => 'emails.layouts.event',
+    //         'sets' => ['email_heading', 'email_text', 'email_button'],
+    //         'profile' => 'default',
+    //     ],
+    //
+    // `sets` lists the email set handles the template's blueprint offers; each must be an
+    // email set the field offers. `profile` names the preflight profile and defaults to
+    // 'default'. A provider can register the same through EmailTemplateRegistry::register().
+    'templates' => [],
+
+    // The directory the templates' blueprints are written to, which is served as the campaign
+    // collection's blueprints. Null uses storage/framework/aether-email-builder/blueprints.
+    'template_blueprint_directory' => null,
+
 ];
