@@ -43,8 +43,11 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
+      # Every baseline is written afresh, so one whose email was removed does not linger
       - name: Write the baselines
-        run: npm run test:browser:update
+        run: |
+          rm -rf tests/Browser/screenshots
+          npm run test:browser:update
 
       - uses: actions/upload-artifact@v7
         with:

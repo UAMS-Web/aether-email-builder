@@ -87,11 +87,11 @@ The add-on's dev patches for `pestphp/pest-plugin-mutate` must not touch the hos
 
 `npm run test:browser` screenshots each golden compiled email under `tests/Fixtures/email/` in Chromium, at 375 and 700 pixels wide, in light and in dark mode (`prefers-color-scheme`), and compares each with its baseline in `tests/Browser/screenshots/` (`tests/Browser/emails.spec.js`). Every request is refused, so remote images show as a client that blocks images shows them. The chain's `browser-tests` job runs it in CI on `ubuntu-latest`.
 
-**The baselines are made on that Linux runner only.** A screenshot depends on the platform's fonts and rendering, so each baseline's file name ends in `-linux`, and a run on Windows or macOS finds no baseline rather than a false difference. To refresh them after an intended change to a template or the compiler, once the golden files are updated:
+**The baselines are made on that Linux runner only.** A screenshot depends on the platform's fonts and rendering, so each baseline's file name ends in `-linux`, and a run on Windows or macOS finds no baseline rather than a false difference: it fails, and writes its own `-win32` or `-darwin` images beside the baselines, which `.gitignore` keeps out of commits. Any changed pixel fails the check (`maxDiffPixels: 0`, `threshold: 0`). To refresh them after an intended change to a template or the compiler, once the golden files are updated:
 
 1. Push the branch.
-2. Run the **Browser baselines** workflow on it (Actions tab, or `gh workflow run browser-baselines.yml --ref <branch>`), or add the `browser-baselines` label to its pull request.
-3. Download its `browser-baselines` artifact (`gh run download <run-id> -n browser-baselines -D tests/Browser/screenshots`), check each image shows the change you meant, and commit it.
+2. Run the **Browser baselines** workflow on it (Actions tab, or `gh workflow run browser-baselines.yml --ref <branch>`), or add the `browser-baselines` label to its pull request. The label runs it once each time it is added, so remove it and add it again for another refresh.
+3. Replace the baselines with its `browser-baselines` artifact, which holds the whole set written afresh: `rm -rf tests/Browser/screenshots && gh run download <run-id> -n browser-baselines -D tests/Browser/screenshots`. Check each changed image shows the change you meant, and commit the folder.
 
 A change of the runner image, or of Chromium through a Playwright update, can change every screenshot; refresh the same way, and say in the pull request why the images changed.
 

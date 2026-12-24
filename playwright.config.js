@@ -11,10 +11,11 @@ export default defineConfig({
     fullyParallel: true,
     forbidOnly: !!process.env.CI,
     retries: 0,
-    reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]] : 'list',
+    reporter: 'list',
     outputDir: 'test-results',
     expect: {
-        toHaveScreenshot: { maxDiffPixels: 0, animations: 'disabled' },
+        // `threshold: 0` makes any color change in a pixel count, not only one past pixelmatch's default 0.2
+        toHaveScreenshot: { maxDiffPixels: 0, threshold: 0, animations: 'disabled' },
     },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

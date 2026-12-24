@@ -13,7 +13,6 @@
 # `preheader` is the email term for the preview text after the subject, which the compiler renders (aether-email-builder#6).
 # `nosniff` is the value of the `X-Content-Type-Options` HTTP header the campaign preview sends, a name that cannot be reworded (aether-email-builder#17).
 # `endsection` is the Blade directive that closes a section of the campaign preview page, a name that cannot be reworded (aether-email-builder#17).
-# `Mailosaur` is an email testing service the rendering decision prices, a name that cannot be reworded (aether-email-builder#13).
 # `Sendy` is the sending service whose unsubscribe placeholder the campaign footer defaults to, a name that cannot be reworded (aether-email-builder#17).
 absint
 ABSPATH
@@ -317,7 +316,6 @@ Macroable
 macrolanguage
 macrolanguages
 Mailables
-Mailosaur
 maint
 maskfield
 Materializer

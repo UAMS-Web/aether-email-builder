@@ -20,7 +20,9 @@
         // The CSS inliner's vendor and namespace, `tijsverkoyen/css-to-inline-styles`, a name that cannot be reworded.
         { "filename": "{src/Compiler/EmailCompiler.php,docs/DECISIONS.md}", "words": ["tijsverkoyen", "Tijs", "Verkoyen"] },
         // VML's `v:roundrect` element, which the compiler test asserts is absent from the button.
-        { "filename": "tests/Integration/EmailCompilerTest.php", "words": ["roundrect"] }
+        { "filename": "tests/Integration/EmailCompilerTest.php", "words": ["roundrect"] },
+        // An email testing service the rendering decision prices, a name that cannot be reworded.
+        { "filename": "docs/DECISIONS.md", "words": ["Mailosaur"] }
     ],
     // scripts/spell.mjs reads files with --dot so .github/ and .githooks/ are checked, which also makes
     // every other dot-path reachable. Each exclusion below is deliberate.

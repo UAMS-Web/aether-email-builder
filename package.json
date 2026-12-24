@@ -11,7 +11,7 @@
         "spell": "node scripts/spell.mjs",
         "test:scripts": "vitest run",
         "test:browser": "playwright test",
-        "test:browser:update": "playwright test --update-snapshots"
+        "test:browser:update": "playwright test --update-snapshots=all"
     },
     "devDependencies": {
         "@playwright/test": "^1.66.1",
