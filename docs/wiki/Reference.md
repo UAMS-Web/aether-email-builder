@@ -4,6 +4,8 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | --- | --- | --- | --- |
 | `email_blocks.disabled` | a list of email set handles | `[]` | Each listed set is not registered, so the Email Content field does not offer it. |
 
+The page builder's `aether-page-builder.sets.disabled` list also turns off an email set it names, because the page builder's registry applies it to every instance, including the add-on's own.
+
 The email set handles are `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`.
 
 ## The Email Content field

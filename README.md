@@ -28,7 +28,9 @@ The add-on registers six email sets: `email_heading`, `email_text`, `email_butto
 
 Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`, which is a placeholder for now. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
-To turn a set off, list its handle in the published config:
+The image set takes the address of a hosted image and its alternative text; it does not pick from an asset container yet.
+
+To turn a set off, list its handle in the published config. A handle listed in the page builder's `aether-page-builder.sets.disabled` list is turned off here too, because the registry applies that list to every instance:
 
 ```php
 // config/aether-email-builder.php

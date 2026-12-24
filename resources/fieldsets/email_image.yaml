@@ -1,11 +1,12 @@
 title: 'Email image'
 fields:
   -
-    handle: image
+    handle: url
     field:
-      type: assets
-      display: Image
-      max_files: 1
+      type: text
+      display: 'Image URL'
+      instructions: 'The absolute address of a hosted image.'
+      input_type: url
       validate:
         - required
   -

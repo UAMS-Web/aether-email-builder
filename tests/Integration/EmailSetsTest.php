@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Statamic\Facades\Fieldset;
+use Statamic\Fields\Blueprint;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fieldtype;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
@@ -45,6 +46,64 @@ function offeredSetHandles(string $type): array
 
     return $handles;
 }
+
+/**
+ * The Control Panel meta a field preloads, for a field whose parent's blueprint
+ * has a fully qualified handle, as an entry's does.
+ *
+ * @param  array<string, mixed>  $config  The field's config.
+ * @return array<mixed>
+ */
+function preloadOnSavedBlueprint(array $config): array
+{
+    // Give the field a parent whose blueprint is a collection's
+    $parent = new class
+    {
+        public function blueprint(): Blueprint
+        {
+            $blueprint = new Blueprint;
+            $blueprint->setHandle('page');
+            $blueprint->setNamespace('collections.pages');
+
+            return $blueprint;
+        }
+    };
+    $field = new Field('body', $config);
+    $field->setParent($parent);
+    $field->setValue([]);
+
+    // Read the meta the fieldtype preloads
+    $fieldtype = $field->fieldtype();
+    if (! $fieldtype instanceof Fieldtype) {
+        throw new RuntimeException('The fieldtype is not registered.');
+    }
+
+    $meta = $fieldtype->preload();
+    if (! is_array($meta)) {
+        throw new RuntimeException('The fieldtype preloads no meta.');
+    }
+
+    return $meta;
+}
+
+it('preloads the new values and defaults of every email set for a field on a saved blueprint', function (): void {
+    // Control: stock Bard leaves both out for this parent, so the editor would fetch each set
+    // from the endpoint that reads only the blueprint's own sets
+    $stock = preloadOnSavedBlueprint(['type' => 'bard', 'sets' => ['main' => ['sets' => [
+        'email_text' => ['fields' => [['import' => EmailSets::fieldset('email_text')]]],
+    ]]]]);
+    expect($stock['new'])->toBeNull()
+        ->and($stock['defaults'])->toBeNull();
+
+    // Expect the email field to send both for every email set, with each field's default
+    $meta = preloadOnSavedBlueprint(['type' => 'aether_email_content']);
+    $new = is_array($meta['new']) ? $meta['new'] : [];
+    $defaults = is_array($meta['defaults']) ? $meta['defaults'] : [];
+    $heading = is_array($defaults['email_heading'] ?? null) ? $defaults['email_heading'] : [];
+    expect(array_keys($new))->toEqualCanonicalizing(array_keys(EmailSets::SETS))
+        ->and(array_keys($defaults))->toEqualCanonicalizing(array_keys(EmailSets::SETS))
+        ->and($heading['level'] ?? null)->toBe('h2');
+});
 
 it('registers every email set in its own registry each under its fieldset in the add-on namespace', function (): void {
     $registry = app(EmailSets::class)->registry();
