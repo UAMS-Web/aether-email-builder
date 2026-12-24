@@ -130,7 +130,7 @@ The email content field also preloads each set's new values and defaults on a sa
 
 ## 2026-12-24: Preflight rules are packs the host adds to (#12, #17)
 
-**Decision.** `CampaignPreflight` checks a campaign against the rules on the `PreflightRules` singleton and returns blockers and warnings, each naming its rule and citing its authority. A rule implements `PreflightRule`; a set of them implements `RulePack`. The add-on adds its generic pack (postal address, unsubscribe link, alt text, subject and preheader hygiene, heading order, image-to-text ratio), with limits from the `preflight` config; a host adds its own from its provider's `boot()`. A campaign that cannot be read or compiled is a blocker, not an exception, so the editor sees it with the other findings.
+**Decision.** `CampaignPreflight` checks a campaign against the rules on the `PreflightRules` singleton and returns blockers and warnings, each naming its rule and citing its authority. A rule implements `PreflightRule`; a set of them implements `RulePack`. The add-on adds its generic pack (postal address, unsubscribe link, alt text, subject and preheader hygiene, heading order, image-to-text ratio), with limits from the `preflight` config; a host adds its own from its provider's `boot()`. A campaign that cannot be read or compiled is a blocker, not an exception; one that does not compile is still checked, so the editor sees why beside the other findings.
 
 **Why.** #12 chose rule packs: rules such as list provenance are logic rather than values, and one organization's policy does not belong in a public add-on. Turning a compile failure into a blocker keeps one place, the preflight result, where an editor learns why a campaign cannot be sent.
 

@@ -91,7 +91,7 @@ class ServiceProvider extends AddonServiceProvider
 
         // Check campaigns against the add-on's generic rules, and any pack the host adds in its own boot()
         $this->app->singleton(PreflightRules::class, fn (): PreflightRules => (new PreflightRules)->add(
-            GenericRules::fromConfig(config('aether-email-builder.preflight'), self::unsubscribePlaceholder()),
+            GenericRules::fromConfig(config('aether-email-builder.preflight')),
         ));
         $this->app->bind(CampaignPreflight::class, fn (Application $app): CampaignPreflight => new CampaignPreflight(
             $app->make(CampaignCompiler::class),

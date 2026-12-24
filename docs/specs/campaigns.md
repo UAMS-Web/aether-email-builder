@@ -25,7 +25,7 @@ The result carries:
 
 Compiling refuses, with an `InvalidArgumentException` naming the problem:
 
-- an entry whose blueprint is not a registered template;
+- an entry whose blueprint is not a registered template, or whose blueprint was removed;
 - a block that is not a set the template allows;
 - rich text holding an element other than a paragraph, line break, bold, italic, link or list, which content saved outside the editor could carry;
 - an image with no alternative text;
@@ -62,7 +62,7 @@ A site with no postal address compiles with the address left out. Sending such a
 
 A `Finding` names its rule, its severity (`blocker` or `warning`), a message saying what to fix, and the authority the rule enforces; none may be blank. `PreflightResult` lists them in the order the rules ran, splits them with `blockers()` and `warnings()`, says whether the campaign may be sent with `passes()` (true when nothing blocks), and gives plain data with `toArray()`.
 
-Rules are registered on the `PreflightRules` singleton. The add-on adds its generic pack; a host adds its own rules or `RulePack`s from its provider's `boot()`, after the generic ones. A rule that throws is a defect in the rule, and the exception is not caught.
+A `PreflightCampaign` also carries the unsubscribe placeholder the compiler writes. Rules are registered on the `PreflightRules` singleton. The add-on adds its generic pack; a host adds its own rules or `RulePack`s from its provider's `boot()`, after the generic ones. A rule that throws is a defect in the rule, and the exception is not caught.
 
 ### Rule catalog
 
@@ -72,11 +72,11 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | --- | --- | --- | --- |
 | `generic.postal_address` | blocker | The sending site has a postal address, naming where to add one (the brand values' source) when it has none. | CAN-SPAM Act, 15 U.S.C. 7704(a)(5)(A)(iii) |
 | `generic.unsubscribe` | blocker | The compiled HTML part links to the unsubscribe placeholder, and the text part carries it. | CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii) |
-| `generic.alt_text` | blocker | Every image block has alternative text, and no rich text holds an image; one finding per image. | WCAG 2.1 SC 1.1.1, level A (Section 508) |
+| `generic.alt_text` | blocker | Every image block has alternative text, and no rich text holds an image; one finding per image block, and one per rich-text block holding images. | WCAG 2.1 SC 1.1.1, level A (Section 508, through WCAG 2.0) |
 | `generic.subject` | blocker | The subject is not blank, and does not start with `RE:`, `FW:` or `FWD:`. | CAN-SPAM Act, 15 U.S.C. 7704(a)(2), for the prefix |
 | `generic.subject` | warning | The subject is no longer than `subject_max_length` (60) characters, and not all capitals. | Email guardrail catalog (#16) |
 | `generic.preheader` | warning | The preheader is not blank, and no longer than `preheader_max_length` (100) characters. | Email guardrail catalog (#16) |
-| `generic.heading_order` | warning | No heading skips a level going down, such as a level 3 heading after a level 1. | WCAG 2.1 SC 1.3.1, level A |
-| `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. | Email guardrail catalog (#16) |
+| `generic.heading_order` | warning | No heading skips a level going down, such as a level 3 heading after a level 1, reading each level as the compiler renders it (level 2 when missing or not `h1` to `h3`). | WCAG 2.1 SC 1.3.1, level A |
+| `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
 
 Three items of the guardrail catalog hold by construction, so no rule checks them: text contrast (`EmailPalette` refuses a pair below 4.5:1 in either mode), the body text size (16px, fixed in the layout) and the button's tap target (fixed padding). Brand, sender-domain, health-privacy, nondiscrimination and list-provenance rules encode one organization's policy and belong in the host's pack (#12).

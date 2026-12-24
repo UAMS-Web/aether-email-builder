@@ -78,7 +78,7 @@ final readonly class CampaignPreflight
         }
 
         // Run every rule, which sees the compiled parts only when there are some
-        $campaign = new PreflightCampaign($source, $compiled instanceof CompiledCampaign ? $compiled : null, $entry);
+        $campaign = new PreflightCampaign($source, $compiled instanceof CompiledCampaign ? $compiled : null, $entry, $this->compiler->unsubscribePlaceholder());
         foreach ($this->rules->all() as $rule) {
             array_push($findings, ...$rule->check($campaign));
         }

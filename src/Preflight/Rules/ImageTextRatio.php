@@ -40,8 +40,12 @@ final readonly class ImageTextRatio implements PreflightRule
             return [];
         }
 
+        // Leave out the addresses the text part spells out, which a reader never sees as words
         $text = PlainText::body(array_values(array_filter($blocks, fn (array $block): bool => ($block['type'] ?? null) !== 'email_image')));
-        $words = preg_match_all('/[\p{L}\p{N}]+/u', $text);
+        $text = (string) preg_replace('#\b[a-z][a-z0-9+.-]*:\S+#i', ' ', $text);
+
+        // Count a run of letters or digits as a word, and each character of a script written without spaces as one
+        $words = (int) preg_match_all('/[\p{Han}\p{Hiragana}\p{Katakana}]|[^\s\p{P}\p{S}\p{Han}\p{Hiragana}\p{Katakana}]+/u', $text);
         $needed = $images * $this->wordsPerImage;
 
         return $words < $needed ? [Finding::warning(

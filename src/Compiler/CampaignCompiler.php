@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 
 use InvalidArgumentException;
 use Statamic\Entries\Entry;
+use Statamic\Exceptions\BlueprintNotFoundException;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
@@ -65,13 +66,20 @@ final readonly class CampaignCompiler
     public function read(Entry $entry): CampaignSource
     {
         // Find the template the campaign was written on
-        $blueprint = $entry->blueprint();
+        // An entry whose blueprint was removed, such as one for a template no longer registered, has none
+        $id = $entry->id();
+        $campaign = is_string($id) ? "The campaign '{$id}'" : 'The unsaved campaign';
+        try {
+            $blueprint = $entry->blueprint();
+        } catch (BlueprintNotFoundException) {
+            throw new InvalidArgumentException("{$campaign} uses a blueprint that no longer exists, so it has no registered email template.");
+        }
+
         $handle = $blueprint instanceof Blueprint ? $blueprint->handle() : null;
+
         $template = is_string($handle) ? $this->templates->find($handle) : null;
         if (! $template instanceof EmailTemplate) {
-            $id = $entry->id();
             $name = is_string($handle) ? $handle : '(none)';
-            $campaign = is_string($id) ? "The campaign '{$id}'" : 'The unsaved campaign';
 
             throw new InvalidArgumentException("{$campaign} uses the blueprint '{$name}', which is not a registered email template.");
         }

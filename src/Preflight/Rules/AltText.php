@@ -41,7 +41,7 @@ final readonly class AltText implements PreflightRule
         return array_map(fn (string $message): Finding => Finding::blocker(
             self::ID,
             $message,
-            'WCAG 2.1 success criterion 1.1.1 (Non-text Content), level A, which Section 508 adopts',
+            'WCAG 2.1 success criterion 1.1.1 (Non-text Content), level A, the same criterion Section 508 adopts from WCAG 2.0',
         ), $findings);
     }
 }

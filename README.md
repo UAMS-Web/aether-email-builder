@@ -120,7 +120,7 @@ A site with no postal address compiles with the address left out, and the prefli
 
 ## Preflight
 
-`UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read or compiled gets a blocker giving the reason, beside everything else the rules found.
+`UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.
 
 The add-on's generic rules apply to any sender: a postal address, an unsubscribe link, alternative text on every image, heading order, and subject, preheader and image-to-text hygiene. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
 

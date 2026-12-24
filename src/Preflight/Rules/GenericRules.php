@@ -30,13 +30,11 @@ final readonly class GenericRules implements RulePack
     /**
      * Hold the settings the rules need.
      *
-     * @param  string  $unsubscribe  The unsubscribe link placeholder the footer carries.
      * @param  int  $subjectMaxLength  The longest subject that does not warn.
      * @param  int  $preheaderMaxLength  The longest preheader that does not warn.
      * @param  int  $wordsPerImage  The fewest words of text per image that do not warn.
      */
     public function __construct(
-        private string $unsubscribe,
         private int $subjectMaxLength = self::DEFAULTS['subject_max_length'],
         private int $preheaderMaxLength = self::DEFAULTS['preheader_max_length'],
         private int $wordsPerImage = self::DEFAULTS['words_per_image'],
@@ -46,11 +44,10 @@ final readonly class GenericRules implements RulePack
      * Build the pack from the `aether-email-builder.preflight` config.
      *
      * @param  mixed  $config  The config: an array of the settings in {@see DEFAULTS}, any of them left out, or null.
-     * @param  string  $unsubscribe  The unsubscribe link placeholder the footer carries.
      *
      * @throws InvalidArgumentException When the config is not an array, holds an unknown key, or a setting is not a positive whole number.
      */
-    public static function fromConfig(mixed $config, string $unsubscribe): self
+    public static function fromConfig(mixed $config): self
     {
         $config ??= [];
         if (! is_array($config)) {
@@ -70,7 +67,7 @@ final readonly class GenericRules implements RulePack
             $settings[$key] = $value;
         }
 
-        return new self($unsubscribe, $settings['subject_max_length'], $settings['preheader_max_length'], $settings['words_per_image']);
+        return new self($settings['subject_max_length'], $settings['preheader_max_length'], $settings['words_per_image']);
     }
 
     /**
@@ -82,7 +79,7 @@ final readonly class GenericRules implements RulePack
     {
         return [
             new PostalAddress,
-            new Unsubscribe($this->unsubscribe),
+            new Unsubscribe,
             new AltText,
             new HeadingOrder,
             new SubjectLine($this->subjectMaxLength),

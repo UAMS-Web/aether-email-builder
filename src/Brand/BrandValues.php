@@ -49,6 +49,7 @@ final readonly class BrandValues
      */
     public function hasPostalAddress(): bool
     {
-        return $this->postalAddress !== [];
+        // A line of only spaces is no address, whichever resolver gave it
+        return array_filter($this->postalAddress, fn (string $line): bool => trim($line) !== '') !== [];
     }
 }

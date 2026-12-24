@@ -22,13 +22,6 @@ final readonly class Unsubscribe implements PreflightRule
     public const string ID = 'generic.unsubscribe';
 
     /**
-     * Hold the placeholder the sending service replaces with each recipient's unsubscribe address.
-     *
-     * @param  string  $placeholder  The placeholder, such as `[unsubscribe]`.
-     */
-    public function __construct(private string $placeholder) {}
-
-    /**
      * {@inheritDoc}
      */
     public function check(PreflightCampaign $campaign): array
@@ -37,19 +30,20 @@ final readonly class Unsubscribe implements PreflightRule
             return [];
         }
 
-        // The HTML part links to it, and the text part spells it out
+        // The HTML part links to the placeholder the compiler wrote, and the text part spells it out
+        $placeholder = $campaign->unsubscribe;
         $missing = [];
-        if (! str_contains($campaign->compiled->html->html, 'href="'.e($this->placeholder).'"')) {
+        if (! str_contains($campaign->compiled->html->html, 'href="'.e($placeholder).'"')) {
             $missing[] = 'HTML';
         }
 
-        if (! str_contains($campaign->compiled->text, $this->placeholder)) {
+        if (! str_contains($campaign->compiled->text, $placeholder)) {
             $missing[] = 'text';
         }
 
         return $missing === [] ? [] : [Finding::blocker(
             self::ID,
-            'The compiled '.implode(' and ', $missing).(count($missing) === 1 ? ' part has' : ' parts have')." no unsubscribe link to {$this->placeholder}.",
+            'The compiled '.implode(' and ', $missing).(count($missing) === 1 ? ' part has' : ' parts have')." no unsubscribe link to {$placeholder}.",
             'CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii): a commercial email offers a functioning way to opt out',
         )];
     }

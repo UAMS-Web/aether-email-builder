@@ -9,6 +9,7 @@ use Statamic\Facades\Entry;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignSource;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
@@ -17,6 +18,7 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\RulePack;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
+use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\Unsubscribe;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Severity;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
@@ -192,6 +194,7 @@ it('checks the subject line', function (string $subject, array $expected): void 
 })->with([
     'blank' => [' ', ['generic.subject blocker: The campaign has no subject. Add a subject.']],
     'a reply prefix' => ['Re: your visit', ["generic.subject blocker: The subject starts with 'Re:', which suggests a reply or forward. Remove it."]],
+    'a short forward prefix' => ['Fw: news', ["generic.subject blocker: The subject starts with 'Fw:', which suggests a reply or forward. Remove it."]],
     'a forward prefix' => ['FWD : news', ["generic.subject blocker: The subject starts with 'FWD :', which suggests a reply or forward. Remove it."]],
     'a word starting with re' => ['Research news', []],
     'sixty characters' => [str_repeat('a', 60), []],
@@ -206,6 +209,7 @@ it('checks the subject line', function (string $subject, array $expected): void 
 it('checks the preheader', function (string $preheader, array $expected): void {
     expect(preflightFindings(preflightCheck(preheader: $preheader)))->toBe($expected);
 })->with([
+    'spaces' => ['   ', ['generic.preheader warning: The campaign has no preheader, so mail clients show the first text they find after the subject. Add a preheader.']],
     'blank' => ['', ['generic.preheader warning: The campaign has no preheader, so mail clients show the first text they find after the subject. Add a preheader.']],
     'one hundred characters' => [str_repeat('é', 100), []],
     'one hundred and one characters' => [str_repeat('é', 101), ['generic.preheader warning: The preheader is 101 characters, over 100, so mail clients will cut it off. Shorten it.']],
@@ -220,6 +224,19 @@ it('warns when a heading skips a level going down', function (): void {
     ]);
 });
 
+it('reads a heading level as the compiler renders it, level 2 when it is missing or unknown', function (): void {
+    $blocks = [
+        ['type' => 'email_heading', 'text' => 'One', 'level' => 'h1'],
+        ['type' => 'email_heading', 'text' => 'No level'],
+        ['type' => 'email_heading', 'text' => 'Three', 'level' => 'h3'],
+        ['type' => 'email_heading', 'text' => 'One', 'level' => 'h1'],
+        ['type' => 'email_heading', 'text' => 'Five', 'level' => 'h5'],
+        ...array_slice(preflightBlocks(), 1),
+    ];
+
+    expect(preflightFindings(preflightCheck($blocks)))->toBe([]);
+});
+
 it('warns when the images have too few words of text beside them', function (int $words, array $expected): void {
     $image = ['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => 'A long description of the photograph that is not counted'];
     $blocks = [['type' => 'email_text', 'text' => trim(str_repeat('word ', $words))], $image, $image];
@@ -230,15 +247,36 @@ it('warns when the images have too few words of text beside them', function (int
     'a hundred words for two images' => [100, []],
 ]);
 
+it('counts the words a reader sees, not the addresses of links and buttons', function (): void {
+    $blocks = [
+        ['type' => 'email_text', 'text' => 'Join us.'],
+        ['type' => 'email_button', 'label' => 'Buy tickets', 'url' => 'https://example.com/gala?utm_source=email&utm_medium=newsletter&utm_campaign=spring_gala_2027'],
+        ['type' => 'text', 'text' => '<p>Read <a href="mailto:gala@example.com?subject=Spring%20gala%20tickets">the details</a></p>'],
+        ['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => 'A'],
+    ];
+
+    expect(preflightFindings(preflightCheck($blocks)))->toBe(['generic.image_text_ratio warning: The campaign has 1 image and 7 words of text, under the 50 words its images call for. Add text, or use fewer images.']);
+});
+
+it('counts each character of Japanese or Chinese text as a word', function (): void {
+    $blocks = [['type' => 'email_text', 'text' => str_repeat('診療時間のお知らせ。', 5)], ['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => 'A']];
+
+    expect(preflightFindings(preflightCheck($blocks)))->toBe([]);
+});
+
 it('reads the limits from the preflight config', function (): void {
-    config(['aether-email-builder.preflight' => ['subject_max_length' => 5]]);
+    config(['aether-email-builder.preflight' => ['subject_max_length' => 5, 'preheader_max_length' => 3, 'words_per_image' => 1000]]);
     app()->forgetInstance(PreflightRules::class);
 
-    expect(preflightFindings(preflightCheck(subject: 'Spring')))->toBe(['generic.subject warning: The subject is 6 characters, over 5, so mail clients will cut it off. Shorten it.']);
+    expect(preflightFindings(preflightCheck(subject: 'Spring', preheader: 'Hours')))->toBe([
+        'generic.subject warning: The subject is 6 characters, over 5, so mail clients will cut it off. Shorten it.',
+        'generic.preheader warning: The preheader is 5 characters, over 3, so mail clients will cut it off. Shorten it.',
+        'generic.image_text_ratio warning: The campaign has 1 image and 62 words of text, under the 1000 words its images call for. Add text, or use fewer images.',
+    ]);
 });
 
 it('refuses a preflight config not shaped as documented', function (mixed $config, string $message): void {
-    expect(fn (): GenericRules => GenericRules::fromConfig($config, '[unsubscribe]'))->toThrow(InvalidArgumentException::class, $message);
+    expect(fn (): GenericRules => GenericRules::fromConfig($config))->toThrow(InvalidArgumentException::class, $message);
 })->with([
     'not an array' => ['60', 'is not an array'],
     'an unknown key' => [['subject_length' => 60], "has the unknown key 'subject_length'"],
@@ -246,11 +284,34 @@ it('refuses a preflight config not shaped as documented', function (mixed $confi
     'a string' => [['subject_max_length' => '60'], 'is not a positive whole number'],
 ]);
 
-it('blocks compiled parts with no unsubscribe link', function (): void {
-    // The rules look for a placeholder the compiler, still on the default, never writes
-    app()->instance(PreflightRules::class, (new PreflightRules)->add(new GenericRules('{unsubscribe_url}')));
+it('blocks compiled parts with no unsubscribe link', function (string $html, string $text, array $expected): void {
+    $source = new CampaignSource(preflightTemplate(), preflightBlocks(), preflightBrand(), 'News');
+    $compiled = new CompiledCampaign('News', '', new CompiledEmail($html), $text);
 
-    expect(preflightFindings(preflightCheck()))->toBe(['generic.unsubscribe blocker: The compiled HTML and text parts have no unsubscribe link to {unsubscribe_url}.']);
+    expect(array_map(fn (Finding $finding): string => $finding->message, (new Unsubscribe)->check(new PreflightCampaign($source, $compiled, null, '[u&s]'))))->toBe($expected);
+})->with([
+    'both parts carry it' => ['<a href="[u&amp;s]">Unsubscribe</a>', 'Unsubscribe: [u&s]', []],
+    'the HTML part links to it unescaped' => ['<a href="[u&s]">Unsubscribe</a>', 'Unsubscribe: [u&s]', ['The compiled HTML part has no unsubscribe link to [u&s].']],
+    'the text part lacks it' => ['<a href="[u&amp;s]">Unsubscribe</a>', 'Unsubscribe', ['The compiled text part has no unsubscribe link to [u&s].']],
+    'neither part carries it' => ['<p></p>', '', ['The compiled HTML and text parts have no unsubscribe link to [u&s].']],
+]);
+
+it('checks the unsubscribe placeholder the compiler is configured with', function (): void {
+    config(['aether-email-builder.unsubscribe_placeholder' => '{unsubscribe_url}']);
+
+    expect(preflightFindings(preflightCheck()))->toBe([]);
+});
+
+it('blocks an entry whose blueprint was removed', function (): void {
+    $entry = preflightEntry(['subject' => 'News']);
+    $entry->blueprint('retired_template');
+
+    expect(preflightFindings(app(CampaignPreflight::class)->check($entry)))->toBe(['campaign.readable blocker: The unsaved campaign uses a blueprint that no longer exists, so it has no registered email template.']);
+});
+
+it('blocks a postal address of blank lines', function (): void {
+    expect(preflightFindings(preflightCheck(brand: new BrandValues(siteName: 'Clinic', postalAddress: ['', ' '], postalAddressSource: ' '))))
+        ->toBe(["generic.postal_address blocker: The sending site has no postal address for the footer. Add one to the brand values of the site 'Clinic'."]);
 });
 
 it('adds a host pack after the generic rules, and every finding cites its authority', function (): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
+use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -26,12 +27,12 @@ final readonly class HeadingOrder implements PreflightRule
         $findings = [];
         $previous = null;
         foreach ($campaign->source->blocks as $index => $block) {
-            $level = ($block['type'] ?? null) === 'email_heading' && is_string($block['level'] ?? null) && preg_match('/^h([1-6])$/', $block['level'], $match) === 1
-                ? (int) $match[1]
-                : null;
-            if ($level === null) {
+            // Read each heading's level as the compiler renders it
+            if (($block['type'] ?? null) !== 'email_heading') {
                 continue;
             }
+
+            $level = EmailCompiler::headingLevel($block['level'] ?? null);
 
             if ($previous !== null && $level > $previous + 1) {
                 $findings[] = Finding::warning(
