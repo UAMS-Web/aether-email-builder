@@ -33,11 +33,9 @@ final class PlainText
         $parts = [$brand->parentName === null ? $brand->siteName : $brand->siteName."\n".$brand->parentName];
 
         // Each block, in order
-        foreach ($blocks as $block) {
-            $part = self::block($block);
-            if ($part !== '') {
-                $parts[] = $part;
-            }
+        $body = self::body($blocks);
+        if ($body !== '') {
+            $parts[] = $body;
         }
 
         // The footer: notices, the sender and its address, and the unsubscribe link
@@ -47,6 +45,24 @@ final class PlainText
         $parts[] = 'Unsubscribe: '.$unsubscribe;
 
         return implode("\n\n", $parts)."\n";
+    }
+
+    /**
+     * The blocks alone as text, without the header and footer.
+     *
+     * @param  list<array<string, mixed>>  $blocks  The blocks.
+     */
+    public static function body(array $blocks): string
+    {
+        $parts = [];
+        foreach ($blocks as $block) {
+            $part = self::block($block);
+            if ($part !== '') {
+                $parts[] = $part;
+            }
+        }
+
+        return implode("\n\n", $parts);
     }
 
     /**

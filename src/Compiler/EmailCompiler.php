@@ -249,8 +249,7 @@ final class EmailCompiler
             // Rich text arrives as Bard's HTML, which the editor produced
             'text' => ['html' => self::scalar($block['text'] ?? null)],
             'email_heading' => (function () use ($block, $text): array {
-                $level = self::scalar($block['level'] ?? null);
-                $level = isset(self::HEADING_SIZES[$level]) ? $level : 'h2';
+                $level = 'h'.self::headingLevel($block['level'] ?? null);
 
                 return ['text' => $text('text'), 'level' => $level, 'size' => self::HEADING_SIZES[$level][0], 'line_height' => self::HEADING_SIZES[$level][1]];
             })(),
@@ -285,6 +284,16 @@ final class EmailCompiler
         }
 
         return $url;
+    }
+
+    /**
+     * The level a heading block renders at: its own when it is `h1` to `h3`, otherwise 2.
+     *
+     * @param  mixed  $level  The block's `level` value.
+     */
+    public static function headingLevel(mixed $level): int
+    {
+        return is_string($level) && isset(self::HEADING_SIZES[$level]) ? (int) substr($level, 1) : 2;
     }
 
     /**

@@ -81,4 +81,15 @@ return [
     // footer's unsubscribe address. `[unsubscribe]` is the placeholder Sendy uses.
     'unsubscribe_placeholder' => '[unsubscribe]',
 
+    // The limits the add-on's generic preflight rules warn at, each a positive whole number:
+    // `subject_max_length` and `preheader_max_length` in characters, and `words_per_image`, the
+    // fewest words of text each image should have beside it. Leave a key out to keep its default.
+    // The host adds its own rules, such as its brand and compliance rules, as a pack: see the
+    // README's "Preflight" section.
+    'preflight' => [
+        'subject_max_length' => 60,
+        'preheader_max_length' => 100,
+        'words_per_image' => 50,
+    ],
+
 ];

@@ -7,6 +7,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | `templates` | templates by handle, each with `label`, `layout`, `sets` and an optional `profile` | `[]` | Each is registered beside the add-on's `newsletter` template. |
 | `brand.default`, `brand.sites.<handle>` | `logo_url`, `logo_alt`, `parent_name`, `parent_logo_url`, `postal_address` (text or a list of lines), `notices` (paragraphs by template profile) | `[]` | The sending site's header and footer values; a site's entry overrides the defaults. Ignored when the host binds its own `BrandResolver`. |
 | `unsubscribe_placeholder` | text | `[unsubscribe]` | The address of the footer's unsubscribe link, which the sending service replaces with each recipient's link. |
+| `preflight` | array | `subject_max_length` 60, `preheader_max_length` 100, `words_per_image` 50 | The limits the generic preflight rules warn at, each a positive whole number. |
 | `palette.light`, `palette.dark` | colors by token (`background`, `surface`, `text`, `heading`, `link`, `button`, `button_text`, `divider`), each `#rrggbb` | `[]` | Overrides the compiled email's colors in each mode; a text pair below 4.5:1 contrast is refused. |
 | `template_blueprint_directory` | a directory path, or `null` | `null` | Where the templates' blueprints are written; `null` uses `storage/framework/aether-email-builder/blueprints`. |
 
