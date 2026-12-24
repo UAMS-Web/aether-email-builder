@@ -138,3 +138,13 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Companion.** The host's pack for the UAMS sites, UAMS-Web/uams-statamic#2341.
 
+## 2026-12-24: A campaign is previewed through live preview targets the add-on serves (#17)
+
+**Decision.** The campaign collection gets three live preview targets, `Email`, `Plain text` and `Preflight`, served by the add-on's action routes. A route answers only a live preview token whose cached item is a campaign entry, and compiles that entry with the editor's unsaved values. The preflight result is shown as the `Preflight` target, beside the entry, rather than in a sidebar field.
+
+**Why.** Live preview already sits beside the entry, refreshes as the editor types, and carries the unsaved values, so three server-rendered targets give the preview and the preflight panel with no Control Panel JavaScript to build or keep in step with Statamic's. Requiring the live preview token keeps the routes from showing a campaign to anyone outside the Control Panel.
+
+**Rejected.** A sidebar fieldtype with a Vue component for the preflight result: a second rendering of the result, JavaScript to build, and it would need its own request for unsaved values. A public preview route keyed on the entry id: it would show unpublished campaigns to anyone with the id.
+
+**Companion.** The preview toolbar (widths, dark mode, download) is #7.
+

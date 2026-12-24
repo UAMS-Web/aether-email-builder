@@ -1,6 +1,6 @@
 # Campaigns: content model, compiler contract and preflight rules
 
-This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, and the preflight rules a campaign is checked against before it is sent.
+This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, the preflight rules a campaign is checked against before it is sent, and its live preview.
 
 ## Content model
 
@@ -80,3 +80,12 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
 
 Three items of the guardrail catalog hold by construction, so no rule checks them: text contrast (`EmailPalette` refuses a pair below 4.5:1 in either mode), the body text size (16px, fixed in the layout) and the button's tap target (fixed padding). Brand, sender-domain, health-privacy, nondiscrimination and list-provenance rules encode one organization's policy and belong in the host's pack (#12).
+
+## Live preview
+
+The add-on adds three live preview targets to the campaign collection: `Email`, `Plain text` and `Preflight`, at `/{action}/aether-email-builder/preview/{part}` with `part` one of `email`, `text` or `preflight` (`{action}` is `statamic.routes.action`, `!` by default).
+
+- **Who can see one.** A request is answered only when its `token` query value is a live preview token (Statamic's `LivePreview` handler) whose cached item is an entry of the campaign collection; anything else is a 404. The Control Panel makes such a token only for a user editing the entry.
+- **What it shows.** The entry as the editor holds it: Statamic stores unsaved field values on the cached entry as supplements, which the compiler reads before the saved values. `email` is the compiled HTML part, `text` the plain-text part (`text/plain`), and `preflight` the preflight result. When the campaign does not compile, `email` and `text` show the preflight result, whose `campaign.compiles` blocker says why.
+- **Headers.** `Content-Security-Policy: default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'` (no `frame-ancestors`, since the Control Panel framing it may be on another origin), `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`. Every value on the preflight page is escaped.
+

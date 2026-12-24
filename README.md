@@ -149,6 +149,16 @@ public function boot(): void
 }
 ```
 
+## Preview
+
+Live preview beside a campaign entry offers three targets, as the editor holds the campaign, unsaved changes included:
+
+- **Email**: the compiled HTML part;
+- **Plain text**: the plain-text part;
+- **Preflight**: the preflight result, every blocker and warning with its rule and authority.
+
+A campaign that does not compile shows its preflight result under Email and Plain text too, which says why. The targets are routes under the action prefix (`/!/aether-email-builder/preview/email`, `/text` and `/preflight`). Each answers only a live preview token the Control Panel made for an entry of the campaign collection, so nobody outside the Control Panel can read a campaign through them. The responses carry a content security policy that runs no script and are never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).

@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder;
 use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
 use Statamic\Facades\Blueprint;
+use Statamic\Facades\Collection;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
@@ -45,6 +46,15 @@ class ServiceProvider extends AddonServiceProvider
             'sets' => ['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer'],
             'profile' => 'newsletter',
         ],
+    ];
+
+    /**
+     * The add-on's routes: its live preview targets, under the action route prefix.
+     *
+     * @var array<string, string>
+     */
+    protected $routes = [
+        'actions' => __DIR__.'/../routes/actions.php',
     ];
 
     /**
@@ -127,6 +137,15 @@ class ServiceProvider extends AddonServiceProvider
                 $templates->register($handle, $template['label'], $template['layout'], $sets, $template['profile']);
             }
         }
+
+        // Offer the email, its text part and its preflight result beside the entry in live preview
+        $action = config('statamic.routes.action', '!');
+        $prefix = '/'.trim(is_string($action) ? $action : '!', '/').'/aether-email-builder/preview/';
+        Collection::addPreviewTargets(self::campaignCollection(), [
+            ['label' => 'Email', 'format' => $prefix.'email', 'refresh' => true],
+            ['label' => 'Plain text', 'format' => $prefix.'text', 'refresh' => true],
+            ['label' => 'Preflight', 'format' => $prefix.'preflight', 'refresh' => true],
+        ]);
 
         // Serve the written blueprints as the campaign collection's
         $directory = self::templateBlueprintDirectory();

@@ -90,8 +90,8 @@ final readonly class CampaignCompiler
             throw new InvalidArgumentException('The campaign has no site to send from.');
         }
 
-        // Read each value as a localization inherits it from its origin
-        $text = fn (string $key): string => is_scalar($value = $entry->value($key)) ? trim((string) $value) : '';
+        // Read each value as the editor holds it in live preview, else as a localization inherits it from its origin
+        $text = fn (string $key): string => is_scalar($value = $entry->hasSupplement($key) ? $entry->getSupplement($key) : $entry->value($key)) ? trim((string) $value) : '';
         $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
         $lang = $site->lang();
 
