@@ -49,7 +49,7 @@
                     <div role="group" aria-labelledby="aeb-preview-{{ $name }}" style="display: flex; gap: 4px; align-items: center;">
                         <span id="aeb-preview-{{ $name }}" style="font-weight: 600; margin-right: 4px;">{{ $label }}</span>
                         @foreach ($choices as $value => $text)
-                            <a href="{{ $links[$name][$value]['url'] }}" class="aeb-preview-choice" aria-current="{{ $links[$name][$value]['current'] ? 'true' : 'false' }}" style="border: 1px solid #9ca3af; border-radius: 4px; padding: 2px 10px; text-decoration: none; {{ $links[$name][$value]['current'] ? 'background: #1f2937; color: #ffffff; border-color: #1f2937;' : 'color: inherit;' }}">{{ $text }}</a>
+                            <a href="{{ $links[$name][$value]['url'] }}" class="aeb-preview-choice" aria-current="{{ $links[$name][$value]['current'] ? 'true' : 'false' }}" style="border-radius: 4px; padding: 2px 10px; color: inherit; {{ $links[$name][$value]['current'] ? 'border: 2px solid currentColor; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;' : 'border: 1px solid #9ca3af; text-decoration: none;' }}">{{ $text }}</a>
                         @endforeach
                     </div>
                 @endforeach
@@ -61,10 +61,10 @@
             </nav>
 
             @if ($options['view'] === 'text')
-                <pre class="text" aria-label="{{ __('Plain text') }}" tabindex="0" style="white-space: pre-wrap; border: 1px solid #d1d5db; border-radius: 4px; padding: 12px; margin: 0;">{{ $compiled->text }}</pre>
+                <pre class="text" role="region" aria-label="{{ __('Plain text') }}" tabindex="0" style="white-space: pre-wrap; border: 1px solid #d1d5db; border-radius: 4px; padding: 12px; margin: 0;">{{ $compiled->text }}</pre>
             @else
                 <div style="overflow-x: auto;">
-                    <iframe title="{{ $frame['title'] }}" sandbox="" referrerpolicy="no-referrer" src="{{ $frame['src'] }}" style="display: block; width: {{ $frame['width'] }}; max-width: 100%; height: 48rem; margin: 0 auto; border: 1px solid #d1d5db; border-radius: 4px; background: {{ $options['scheme'] === 'dark' ? '#09090b' : '#ffffff' }};"></iframe>
+                    <iframe title="{{ $frame['title'] }}" sandbox="" referrerpolicy="no-referrer" src="{{ $frame['src'] }}" style="display: block; width: {{ $frame['width'] }}; height: 48rem; margin: 0 auto; border: 1px solid #d1d5db; border-radius: 4px; background: {{ $options['scheme'] === 'dark' ? '#09090b' : '#ffffff' }};"></iframe>
                 </div>
             @endif
         </section>

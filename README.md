@@ -159,9 +159,9 @@ A campaign entry's actions include **Preview email**, which opens the campaign's
 A toolbar above the email chooses what it shows. Each choice is a link, so the toolbar works from the keyboard and needs no script:
 
 - **Show**: the framed email, or the plain-text part;
-- **Width**: desktop, the full width of the page, or mobile, 375 pixels, narrower than the email's 620-pixel breakpoint;
+- **Width**: desktop, the full width of the preview column, or mobile, 375 pixels, narrower than the email's 620-pixel breakpoint;
 - **Color scheme**: light or dark. The frame shows the scheme chosen whatever the viewer's own setting, by turning the email's dark-mode styles on or off;
-- **Download**: the compiled HTML and the plain-text part as files named from the campaign's slug (`spring-news.html`, `spring-news.txt`, or `campaign` when there is no slug). The files are the email as compiled, with the dark-mode styles left to the reader's client.
+- **Download**: the compiled HTML and the plain-text part as files named from the campaign's slug (`spring-news.html`, `spring-news.txt`, or `campaign` when there is no slug), offered whatever the preflight result. Each file is stamped as a preview so it cannot go out as the campaign without the preflight gate: the HTML carries a preview banner like the test send's, the text starts with a preview notice, and both carry the sample unsubscribe address (`https://unsubscribe.example.invalid/test`) in place of the placeholder. The dark-mode styles are left to the reader's client.
 
 A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached, in a frame whose sandbox allows nothing. The page shows the campaign as last saved; showing edits before they are saved is #40.
 

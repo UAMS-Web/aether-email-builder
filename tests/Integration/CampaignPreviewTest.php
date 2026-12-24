@@ -12,6 +12,7 @@ use Statamic\Facades\User;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\StampedCampaign;
 use UAMSWeb\Aether\EmailBuilder\Http\Controllers\CampaignPreviewController;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
@@ -369,7 +370,7 @@ it('frames the email in a sandbox that allows no script, form, popup or navigati
         ->and($frame)->not->toContain(' allow=');
 });
 
-it('downloads the compiled HTML and text as files named from the campaign slug', function (string $format, string $type): void {
+it('downloads the compiled HTML and text as files named from the campaign slug, stamped as a preview', function (string $format, string $type): void {
     previewAsSuper();
     $entry = previewEntry(previewData());
     $entry->slug('Spring News 2027');
@@ -382,7 +383,15 @@ it('downloads the compiled HTML and text as files named from the campaign slug',
         ->assertHeader('Content-Disposition', "attachment; filename=spring-news-2027.{$extension}")
         ->assertHeader('X-Content-Type-Options', 'nosniff');
 
-    expect($response->getContent())->toBe($format === 'html' ? $compiled->html->html : $compiled->text)
+    $body = (string) $response->getContent();
+    $sample = StampedCampaign::SAMPLE_UNSUBSCRIBE;
+    $expected = $format === 'html'
+        ? str_replace("\n".CampaignPreviewController::DOWNLOAD_BANNER, '', $body)
+        : substr($body, strlen(CampaignPreviewController::DOWNLOAD_TEXT_NOTICE."\n\n"));
+
+    expect($body)->not->toContain('[unsubscribe]')->toContain($sample)
+        ->and($format === 'html' ? substr_count($body, CampaignPreviewController::DOWNLOAD_BANNER) : (int) str_starts_with($body, CampaignPreviewController::DOWNLOAD_TEXT_NOTICE."\n\n"))->toBe(1)
+        ->and($expected)->toBe(str_replace('[unsubscribe]', $sample, $format === 'html' ? $compiled->html->html : $compiled->text))
         ->and(previewPage($entry))->toContain('href="'.e(previewUrl($entry, "/download/{$format}")).'" download');
 })->with([
     'html' => ['html', 'text/html; charset=UTF-8'],
@@ -430,4 +439,30 @@ it('names every toolbar control and group, and marks one choice current in each 
     preg_match_all('/<a [^>]*>([^<]+)<\/a>/', $toolbar[0] ?? '', $names);
     expect($names[1])->toHaveCount(8)->and(array_unique($names[1]))->toHaveCount(8)
         ->and($names[1])->toContain('HTML file', 'Text file');
+});
+
+it("switches only the head's dark-mode rule, leaving an editor's text that quotes it as written", function (string $scheme): void {
+    previewAsSuper();
+    $quote = 'Use '.EmailCompiler::DARK_MEDIA_QUERY.' for dark mode.';
+    $entry = previewEntry([...previewData(), 'email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $quote]]]]]);
+
+    $email = (string) $this->get(previewUrl($entry, '/email?scheme='.$scheme))->getContent();
+    $head = strstr($email, '</head>', true);
+
+    expect(strstr($email, '</head>'))->toContain(e($quote))
+        ->and($head)->not->toContain(EmailCompiler::DARK_MEDIA_QUERY)
+        ->and($head)->toContain(($scheme === 'dark' ? '@media all' : '@media not all').' { .aeb-background');
+})->with(['light', 'dark']);
+
+it('names the plain-text part as a focusable region, and marks the current choice by more than color', function (): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+
+    $text = previewPage($entry, ['view' => 'text']);
+    $email = previewPage($entry, ['width' => 'mobile']);
+
+    expect($text)->toMatch('/<pre class="text" role="region" aria-label="Plain text" tabindex="0"/')
+        ->and($email)->toMatch('/aria-current="true" style="[^"]*font-weight: 700; text-decoration: underline;/')
+        ->and($email)->toMatch('/aria-current="false" style="[^"]*text-decoration: none;/')
+        ->and(previewFrame($email))->toContain('width: 375px; height: 48rem;')->not->toContain('max-width');
 });

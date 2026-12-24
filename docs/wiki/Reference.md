@@ -30,7 +30,7 @@ On Statamic before 6.45.0, the campaign blueprints load only with the patch `sta
 
 ## Campaign preview
 
-A campaign entry's actions include **Preview email**, which opens `cp/aether-email-builder/campaigns/{id}/preview`: the saved campaign's preflight result, its subject, and its compiled email in a sandbox frame or its plain-text part. A toolbar of links chooses the view, a desktop or 375-pixel mobile width, and a light or dark color scheme, and downloads the compiled HTML and plain text as files named from the campaign's slug (since v0.2.0). Only a user who may view the entry can open it, and the campaign collection needs no route. Save a change before previewing it; the page does not show unsaved edits.
+A campaign entry's actions include **Preview email**, which opens `cp/aether-email-builder/campaigns/{id}/preview`: the saved campaign's preflight result, its subject, and its compiled email in a sandbox frame or its plain-text part. A toolbar of links chooses the view, a desktop or 375-pixel mobile width, and a light or dark color scheme, and downloads the compiled HTML and plain text as files named from the campaign's slug, each stamped as a preview with a banner or notice and a sample unsubscribe address so it cannot be sent as it is (since v0.2.0). Only a user who may view the entry can open it, and the campaign collection needs no route. Save a change before previewing it; the page does not show unsaved edits.
 
 ## Example
 

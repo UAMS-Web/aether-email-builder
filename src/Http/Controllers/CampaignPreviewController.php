@@ -22,6 +22,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\StampedCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
@@ -64,6 +65,16 @@ final class CampaignPreviewController
      * @var array<string, array{0: string, 1: string}>
      */
     public const array DOWNLOADS = ['html' => ['html', 'text/html; charset=UTF-8'], 'text' => ['txt', 'text/plain; charset=UTF-8']];
+
+    /**
+     * The banner at the top of a downloaded HTML file.
+     */
+    public const string DOWNLOAD_BANNER = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fff4ce" style="background-color: #fff4ce; border-collapse: collapse;"><tr><td align="center" style="padding: 12px 16px; color: #3d2e00; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 20px;"><strong>Preview.</strong> This is a preview of a campaign, downloaded for review. It cannot be sent as it is.</td></tr></table>';
+
+    /**
+     * The line before a downloaded plain-text file.
+     */
+    public const string DOWNLOAD_TEXT_NOTICE = 'PREVIEW: a preview of a campaign, downloaded for review. It cannot be sent as it is.';
 
     /**
      * The preview page: the preflight result, the chosen view of the email, and the download links.
@@ -110,7 +121,8 @@ final class CampaignPreviewController
      * The frame shows the chosen scheme whatever the viewer's own setting: with
      * `scheme=dark` the dark palette's media query is made to apply always, and with any
      * other scheme it is made to apply never, so a viewer whose browser prefers dark
-     * still sees the light email. The download serves the email as compiled.
+     * still sees the light email. Only the head is changed, where the compiler writes
+     * the rule, so an editor's own text quoting the media query is shown as written.
      *
      * @param  Request  $request  The request, whose `scheme` query picks the color scheme.
      * @param  CampaignCompiler  $compiler  The compiler.
@@ -122,7 +134,10 @@ final class CampaignPreviewController
     public function email(Request $request, CampaignCompiler $compiler, string $id): Response
     {
         $compiled = self::compiledOrFail($compiler, self::campaign($id));
-        $html = str_replace(EmailCompiler::DARK_MEDIA_QUERY, self::options($request)['scheme'] === 'dark' ? '@media all' : '@media not all', $compiled->html->html);
+        $html = $compiled->html->html;
+        $end = stripos($html, '</head>');
+        $head = $end === false ? '' : substr($html, 0, $end);
+        $html = str_replace(EmailCompiler::DARK_MEDIA_QUERY, self::options($request)['scheme'] === 'dark' ? '@media all' : '@media not all', $head).substr($html, strlen($head));
 
         return new Response($html, 200, [
             'Content-Type' => 'text/html; charset=UTF-8',
@@ -134,7 +149,12 @@ final class CampaignPreviewController
     }
 
     /**
-     * The compiled HTML or plain-text part as a file to save, named from the campaign's slug.
+     * The compiled HTML or plain-text part as a file to save, named from the campaign's slug and stamped as a preview.
+     *
+     * The download is offered whatever the preflight result, so each file is stamped:
+     * the HTML carries a preview banner, both parts carry the sample unsubscribe address
+     * in place of the placeholder, and the text starts with a notice. A file therefore
+     * cannot leave the app and go out as the campaign without the preflight gate (#7, #14).
      *
      * @param  CampaignCompiler  $compiler  The compiler.
      * @param  string  $id  The campaign entry's id.
@@ -153,7 +173,9 @@ final class CampaignPreviewController
         $compiled = self::compiledOrFail($compiler, $entry);
         [$extension, $type] = self::DOWNLOADS[$format];
 
-        return new Response($format === 'html' ? $compiled->html->html : $compiled->text, 200, [
+        $stamped = new StampedCampaign($compiled, ServiceProvider::unsubscribePlaceholder(), self::DOWNLOAD_BANNER, self::DOWNLOAD_TEXT_NOTICE);
+
+        return new Response($format === 'html' ? $stamped->html() : $stamped->text(), 200, [
             'Content-Type' => $type,
             'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, self::fileName($entry).'.'.$extension),
             'Cache-Control' => 'no-store, private',
