@@ -8,6 +8,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
+use UAMSWeb\Aether\EmailBuilder\Compiler\StampedCampaign;
 
 /**
  * A campaign sent as a test to a few addresses: its compiled HTML and plain-text parts, marked as a test.
@@ -26,7 +27,7 @@ final class TestCampaignMail extends Mailable
     /**
      * The address the unsubscribe placeholder is filled with, in a reserved domain that reaches no one.
      */
-    public const string SAMPLE_UNSUBSCRIBE = 'https://unsubscribe.example.invalid/test';
+    public const string SAMPLE_UNSUBSCRIBE = StampedCampaign::SAMPLE_UNSUBSCRIBE;
 
     /**
      * The banner above the campaign, outside its container.
@@ -72,21 +73,7 @@ final class TestCampaignMail extends Mailable
      */
     public function htmlPart(): string
     {
-        $html = $this->fill($this->campaign->html->html);
-
-        // Put the banner after the hidden preheader, so an inbox still previews the preheader.
-        // With no preheader, put it at the start of the email's article, or of its body
-        $preheader = strpos($html, 'class="aeb-preheader"');
-        $close = $preheader === false ? false : strpos($html, '</div>', $preheader);
-        if ($close !== false) {
-            $at = $close + strlen('</div>');
-        } elseif (preg_match('/<div role="article"[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1 || preg_match('/<body\b[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1) {
-            $at = $match[0][1] + strlen($match[0][0]);
-        } else {
-            return self::BANNER.$html;
-        }
-
-        return substr($html, 0, $at)."\n".self::BANNER.substr($html, $at);
+        return $this->stamped()->html();
     }
 
     /**
@@ -94,22 +81,14 @@ final class TestCampaignMail extends Mailable
      */
     public function textPart(): string
     {
-        return $this->fill($this->campaign->text);
+        return $this->stamped()->text();
     }
 
     /**
-     * Fill the unsubscribe placeholder with the sample address, as written in either part.
-     *
-     * The HTML part holds the placeholder escaped, so a placeholder with `&` or a quote
-     * in it is matched in that escaped form too.
-     *
-     * @param  string  $part  A compiled part.
+     * The campaign stamped with the test banner.
      */
-    private function fill(string $part): string
+    private function stamped(): StampedCampaign
     {
-        // The compiler writes it into the footer through e(), so match that form as well
-        $forms = array_unique([$this->unsubscribePlaceholder, e($this->unsubscribePlaceholder)]);
-
-        return str_replace($forms, self::SAMPLE_UNSUBSCRIBE, $part);
+        return new StampedCampaign($this->campaign, $this->unsubscribePlaceholder, self::BANNER);
     }
 }

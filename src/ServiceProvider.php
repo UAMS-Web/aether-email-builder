@@ -52,7 +52,7 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The add-on's Control Panel routes: a campaign's preview page and the email it frames.
+     * The add-on's Control Panel routes: a campaign's preview page, the email it frames, and its parts as downloads.
      *
      * @var array<string, string>
      */
