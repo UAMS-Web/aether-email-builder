@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, and previews it; it sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, and mails it as a test to a few addresses; it sends nothing to a list yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -158,6 +158,30 @@ A campaign entry's actions include **Preview email**, which opens the campaign's
 - **Plain text**: the plain-text part.
 
 A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+
+## Test send
+
+A campaign entry's actions include **Send test email**, which mails the campaign, as last saved, to the addresses typed into its form: the signed-in user's own by default, and at most five (`test_send.max_recipients`). It sends through the host's configured mailer, never to a list, and sends each address its own message, so no recipient sees the others.
+
+The message is marked as a test so it cannot be mistaken for a real send:
+
+- its subject starts with `[Test] `;
+- its HTML part has a banner at the top of the campaign, after the hidden preheader where there is one, so an inbox still shows the preheader;
+- its plain-text part is the campaign's own.
+
+The unsubscribe placeholder, which the sending service fills for a real send, is filled with a sample address in a reserved domain (`https://unsubscribe.example.invalid/test`). The add-on has no merge tags yet.
+
+A test writes nothing: the campaign is not saved and no send is recorded. A campaign with preflight blockers can still be tested; one that does not compile is refused with the reason. When the mailer fails, the editor is told so plainly and the mailer's own error goes to the site's log.
+
+The action needs the **Send campaign test emails** permission (`send campaign test emails`, in the role editor's Email Builder group) as well as viewing the campaign; a super user has it. Each user may send ten tests an hour (`test_send.per_hour`); a test past the limit is refused with the minutes left, and one the mailer failed to send does not count. The action runs only on entries in the campaign collection.
+
+```php
+// config/aether-email-builder.php
+'test_send' => [
+    'max_recipients' => 5,
+    'per_hour' => 10,
+],
+```
 
 ## Dispatchers
 

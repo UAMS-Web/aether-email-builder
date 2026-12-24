@@ -9,6 +9,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | `unsubscribe_placeholder` | text | `[unsubscribe]` | The address of the footer's unsubscribe link, which the sending service replaces with each recipient's link. |
 | `preflight` | array | `subject_max_length` 60, `preheader_max_length` 100, `words_per_image` 50 | The limits the generic preflight rules warn at, each a positive whole number. |
 | `palette.light`, `palette.dark` | colors by token (`background`, `surface`, `text`, `heading`, `link`, `button`, `button_text`, `divider`), each `#rrggbb` | `[]` | Overrides the compiled email's colors in each mode; a text pair below 4.5:1 contrast is refused. |
+| `test_send` | `max_recipients` and `per_hour`, each a positive whole number | `max_recipients` 5, `per_hour` 10 | The most addresses one test send goes to, and the most test sends one user may make in an hour. Since v0.2.0. |
 | `template_blueprint_directory` | a directory path, or `null` | `null` | Where the templates' blueprints are written; `null` uses `storage/framework/aether-email-builder/blueprints`. |
 
 The page builder's `aether-page-builder.sets.disabled` list also turns off an email set it names, because the page builder's registry applies it to every instance, including the add-on's own.
