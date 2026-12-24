@@ -1,0 +1,60 @@
+A dispatcher hands a checked, compiled campaign to a sending service. This page is the contract every dispatcher keeps, so a host or a later release can add a service without changing the add-on, and the order in which the add-on's gate runs before any dispatcher is called.
+
+The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface arrives with the first of them. Until then nothing sends, and a campaign leaves the add-on only through its preview.
+
+## The flow
+
+A campaign reaches a dispatcher only through these steps, in this order. The gate belongs to the add-on, not to the dispatcher, so a dispatcher added later cannot skip it.
+
+1. **Preflight.** `CampaignPreflight` checks the saved campaign: the generic rules and every rule pack the host has added. Any blocker stops the send, and the person sees each one with its rule and authority, as on the preview page.
+2. **Approval.** Someone other than the campaign's author approves it ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)).
+3. **Freezing.** The compiled subject, preheader, HTML and plain-text parts are written to a send record. A later edit to the campaign cannot change what was sent.
+4. **Dispatch.** The chosen dispatcher receives the send record and hands it to its service.
+5. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record.
+
+## What a dispatcher receives
+
+The frozen send record, and nothing else. A dispatcher never reads the campaign entry and never compiles anything.
+
+| Part | What it holds |
+| --- | --- |
+| Message | The compiled subject, preheader, HTML part and plain-text part, exactly as frozen. |
+| Audience | The service's own list identifiers for a list send (Sendy), or a set of addresses already filtered against suppression for a one-off send (the mailer). |
+| Sender | The from name and from address, taken from the approved sender list, and an optional reply-to address. No free-form from address reaches a dispatcher. |
+| Schedule | Send now, or a time to send. |
+| Tracking | Aggregate-only by default; per-recipient tracking only with a recorded justification ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)). |
+
+## What a dispatcher must do
+
+- **Send the message unchanged.** The only change allowed is replacing the unsubscribe placeholder (`aether-email-builder.unsubscribe_placeholder`, `[unsubscribe]` by default) with the recipient's own unsubscribe link, when the service does not do that itself. Sendy does; the mailer dispatcher writes its own link.
+- **Carry the unsubscribe headers.** Every message has `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058).
+- **Keep no subscriber.** A dispatcher stores no recipient address. The sending service, or the host's mail system, keeps the subscribers.
+
+## What a dispatcher returns
+
+A result naming:
+
+- the service;
+- the service's reference for the send, such as Sendy's campaign identifier or the mailer's message identifier;
+- the state the service reported: sent, scheduled or queued;
+- the number of recipients, when the service reports it.
+
+The add-on writes the result to the send record. A send counts as sent only once a dispatcher has returned a result.
+
+## How a dispatcher reports failure
+
+A dispatcher that cannot hand the send over throws an exception naming the service, the send record and the service's own message, and it does not retry by itself. Nothing is recorded as sent.
+
+It says which of two cases happened, because the person's next step differs:
+
+- **Refused.** The service rejected the send, for example for a bad list identifier or a sender it does not accept. Nothing went out, so the send can be fixed and tried again.
+- **Uncertain.** The service may have accepted the send but did not confirm it, for example after a timeout. The person checks the service before trying again, so no recipient gets the campaign twice.
+
+## Adding a service
+
+A host or a later release adds a service by writing a class that implements `CampaignDispatcher` to this contract and registering it with the add-on. It does not change the compiler, the preflight gate or the approval step. The add-on ships and tests only the two dispatchers above. Mailchimp, Constant Contact and an export of the compiled files were considered and not shipped; `docs/DECISIONS.md` records why.
+
+## Reference
+
+- [Reference](Reference.md): the settings the compiled message and the preflight rules use.
+- [README: Preflight](https://github.com/UAMS-Web/aether-email-builder#preflight): the rules the gate runs.

@@ -16,6 +16,7 @@
 **Reference**
 
 - [Reference](Reference.md)
+- [Dispatchers](Dispatchers.md)
 - [README](https://github.com/UAMS-Web/aether-email-builder#readme)
 
 **Project**
