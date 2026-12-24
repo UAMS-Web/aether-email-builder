@@ -74,13 +74,13 @@ final class TestCampaignMail extends Mailable
     {
         $html = $this->fill($this->campaign->html->html);
 
-        // Put the banner after the hidden preheader, so an inbox still previews the preheader,
-        // or straight after the body's opening tag when there is no preheader
+        // Put the banner after the hidden preheader, so an inbox still previews the preheader.
+        // With no preheader, put it at the start of the email's article, or of its body
         $preheader = strpos($html, 'class="aeb-preheader"');
         $close = $preheader === false ? false : strpos($html, '</div>', $preheader);
         if ($close !== false) {
             $at = $close + strlen('</div>');
-        } elseif (preg_match('/<body\b[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1) {
+        } elseif (preg_match('/<div role="article"[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1 || preg_match('/<body\b[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1) {
             $at = $match[0][1] + strlen($match[0][0]);
         } else {
             return self::BANNER.$html;
@@ -107,10 +107,6 @@ final class TestCampaignMail extends Mailable
      */
     private function fill(string $part): string
     {
-        if ($this->unsubscribePlaceholder === '') {
-            return $part;
-        }
-
         // The compiler writes it into the footer through e(), so match that form as well
         $forms = array_unique([$this->unsubscribePlaceholder, e($this->unsubscribePlaceholder)]);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Actions;
 
 use Illuminate\Support\Collection as Items;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
@@ -14,6 +15,7 @@ use Statamic\Auth\User;
 use Statamic\Entries\Collection;
 use Statamic\Entries\Entry;
 use Statamic\Facades\User as Users;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Mail\TestCampaignMail;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
@@ -22,7 +24,7 @@ use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
  * The entry action that mails a campaign, as saved, to a few addresses as a test.
  *
  * It sends through the host's configured mailer to the addresses typed into its
- * form, never to a list. It writes nothing: the campaign is not saved, and no send
+ * form, never to a list, one message to each address so no recipient sees another's. It writes nothing: the campaign is not saved, and no send
  * is recorded. It needs its own permission, and each user's test sends are limited
  * per hour.
  */
@@ -86,6 +88,7 @@ final class SendTestEmail extends Action
     /**
      * Allow a user who may view the campaign and holds the test-send permission, as a super user does.
      *
+     * The entry must be a campaign: the run endpoint checks this, not the menu's visibleTo().
      * A super user's own permission list holds only `super`, so it is checked apart.
      *
      * @param  mixed  $user  The user.
@@ -94,7 +97,7 @@ final class SendTestEmail extends Action
     #[\Override]
     public function authorize($user, $item): bool
     {
-        return $user instanceof User && $item instanceof Entry && $user->can('view', $item) && ($user->isSuper() || $user->hasPermission(self::PERMISSION));
+        return $user instanceof User && $this->visibleTo($item) && $user->can('view', $item) && ($user->isSuper() || $user->hasPermission(self::PERMISSION));
     }
 
     /**
@@ -136,7 +139,7 @@ final class SendTestEmail extends Action
      * @return string The message the Control Panel shows.
      *
      * @throws InvalidArgumentException When the addresses are missing, malformed or too many.
-     * @throws RuntimeException When the user has sent too many tests this hour, or the campaign does not compile.
+     * @throws RuntimeException When the user has sent too many tests this hour, the campaign does not compile, or the mailer fails.
      */
     #[\Override]
     public function run($items, $values): string
@@ -165,8 +168,20 @@ final class SendTestEmail extends Action
             throw new RuntimeException(__('The campaign does not compile, so no test was sent: :reason', ['reason' => $invalidArgumentException->getMessage()]), previous: $invalidArgumentException);
         }
 
+        // Send one message to each address, and count the test only once it has gone. A mailer
+        // failure is logged in full and reported plainly, as its own text can name the mail host
+        $mail = new TestCampaignMail($compiled, ServiceProvider::unsubscribePlaceholder());
+        try {
+            foreach ($recipients as $recipient) {
+                Mail::to($recipient)->send(clone $mail);
+            }
+        } catch (TransportExceptionInterface $transportException) {
+            Log::error('A campaign test email could not be sent.', ['entry' => $entry->id(), 'exception' => $transportException]);
+
+            throw new RuntimeException(__("The test could not be sent through the site's mailer. The error is in the site's log."), previous: $transportException);
+        }
+
         RateLimiter::hit($key, 3600);
-        Mail::to($recipients)->send(new TestCampaignMail($compiled, ServiceProvider::unsubscribePlaceholder()));
 
         return trans_choice('Test email sent to :count address.|Test email sent to :count addresses.', count($recipients), ['count' => count($recipients)]);
     }
@@ -182,7 +197,14 @@ final class SendTestEmail extends Action
     public static function recipients(mixed $value): array
     {
         $parts = is_string($value) ? preg_split('/[\s,;]+/', $value, -1, PREG_SPLIT_NO_EMPTY) : [];
-        $addresses = array_values(array_unique(array_map(strtolower(...), $parts === false ? [] : $parts)));
+
+        // Drop repeats compared without case, keeping each address as first typed
+        $addresses = [];
+        foreach ($parts === false ? [] : $parts as $part) {
+            $addresses[strtolower($part)] ??= $part;
+        }
+
+        $addresses = array_values($addresses);
         if ($addresses === []) {
             throw new InvalidArgumentException(__('Enter at least one email address.'));
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
@@ -20,11 +21,14 @@ use Statamic\Facades\Permission;
 use Statamic\Facades\User;
 use Statamic\Fields\Fields;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Mail\TestCampaignMail;
 
 /**
@@ -37,8 +41,9 @@ use UAMSWeb\Aether\EmailBuilder\Mail\TestCampaignMail;
  * A campaign entry built in memory and never saved, which the entry repository finds by its id.
  *
  * @param  string  $collection  The collection's handle.
+ * @param  string  $preheader  The campaign's preheader.
  */
-function testSendEntry(string $collection = 'campaigns'): EntryObject
+function testSendEntry(string $collection = 'campaigns', string $preheader = 'Clinic hours'): EntryObject
 {
     $made = Collection::make($collection);
     Blink::put("collection-{$collection}", $made);
@@ -54,7 +59,7 @@ function testSendEntry(string $collection = 'campaigns'): EntryObject
         $entry->blueprint('newsletter');
     }
 
-    $entry->data(['title' => 'Spring', 'subject' => 'Spring news', 'preheader' => 'Clinic hours', 'email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Saved paragraph']]]]]);
+    $entry->data(['title' => 'Spring', 'subject' => 'Spring news', 'preheader' => $preheader, 'email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Saved paragraph']]]]]);
     Entry::partialMock()->shouldReceive('find')->with($entry->id())->andReturn($entry);
 
     return $entry;
@@ -182,7 +187,7 @@ it("mails a multipart test with a marked subject, a banner and the campaign's ow
 
     $sent = $transport->messages();
     expect($message)->toBe('Test email sent to 2 addresses.')
-        ->and($sent)->toHaveCount(1);
+        ->and($sent)->toHaveCount(2);
 
     $first = $sent->first();
     $email = $first instanceof SentMessage ? $first->getOriginalMessage() : null;
@@ -190,10 +195,14 @@ it("mails a multipart test with a marked subject, a banner and the campaign's ow
         throw new RuntimeException('No email was sent.');
     }
 
+    $second = $sent->last();
+    $other = $second instanceof SentMessage ? $second->getOriginalMessage() : null;
+    expect($other instanceof Email ? array_map(fn (Address $address): string => $address->getAddress(), $other->getTo()) : null)->toBe(['two@example.test']);
+
     $text = str_replace('[unsubscribe]', TestCampaignMail::SAMPLE_UNSUBSCRIBE, $compiled->text);
     $html = (string) $email->getHtmlBody();
     expect($email->getSubject())->toBe('[Test] Spring news')
-        ->and(array_map(fn (Address $address): string => $address->getAddress(), $email->getTo()))->toBe(['one@example.test', 'two@example.test'])
+        ->and(array_map(fn (Address $address): string => $address->getAddress(), $email->getTo()))->toBe(['one@example.test'])
         ->and($email->getTextBody())->toBe($text)
         ->and($text)->not->toContain('[unsubscribe]')->toContain('Saved paragraph')
         ->and($html)->toContain('<strong>Test send.</strong>')
@@ -213,11 +222,12 @@ it('lets a user with the permission send to up to the configured number of addre
     test()->actingAs(testSendUser('aeb-sender', ['access cp', 'view campaigns entries', SendTestEmail::PERMISSION]));
 
     testSendPost($entry, "one@example.test\nTWO@example.test, one@example.test")->assertOk()->assertJson(['success' => true, 'message' => 'Test email sent to 2 addresses.']);
-    Mail::assertSent(TestCampaignMail::class, fn (TestCampaignMail $mail): bool => $mail->hasTo('one@example.test') && $mail->hasTo('two@example.test'));
+    Mail::assertSent(TestCampaignMail::class, fn (TestCampaignMail $mail): bool => $mail->hasTo('one@example.test') && ! $mail->hasTo('TWO@example.test'));
+    Mail::assertSent(TestCampaignMail::class, fn (TestCampaignMail $mail): bool => $mail->hasTo('TWO@example.test') && ! $mail->hasTo('one@example.test'));
 
     testSendPost($entry, 'one@example.test, two@example.test, three@example.test')->assertOk()->assertJson(['success' => false, 'message' => 'A test goes to at most 2 addresses.']);
     testSendPost($entry, 'one@example.test, not-an-address')->assertOk()->assertJson(['success' => false, 'message' => 'not-an-address is not an email address.']);
-    Mail::assertSentCount(1);
+    Mail::assertSentCount(2);
 });
 
 it('hides the action from a user without the permission, and refuses a direct request', function (): void {
@@ -326,3 +336,51 @@ it('registers the test-send permission in its own group', function (): void {
     expect($permission->label())->toBe('Send campaign test emails')
         ->and($permission->group())->toBe('aether_email_builder');
 });
+
+it('puts the banner at the start of the email when the campaign has no preheader', function (): void {
+    $entry = testSendEntry(preheader: '');
+    $compiled = app(CampaignCompiler::class)->compile($entry);
+    $html = new TestCampaignMail($compiled, '[unsubscribe]')->htmlPart();
+
+    expect($compiled->html->html)->not->toContain('class="aeb-preheader"')
+        ->and($html)->toMatch('/<div role="article"[^>]*>\n'.preg_quote(TestCampaignMail::BANNER, '/').'/')
+        ->and(testSendPosition($html, 'Test send.'))->toBeLessThan(testSendPosition($html, 'Saved paragraph'));
+});
+
+it('fills a placeholder that the HTML part holds escaped', function (): void {
+    config(['aether-email-builder.unsubscribe_placeholder' => '[opt&out]']);
+    $compiled = app(CampaignCompiler::class)->compile(testSendEntry());
+    $mail = new TestCampaignMail($compiled, '[opt&out]');
+
+    expect($compiled->html->html)->toContain('[opt&amp;out]')
+        ->and($mail->htmlPart())->toContain('href="'.TestCampaignMail::SAMPLE_UNSUBSCRIBE.'"')
+        ->not->toContain('[opt&amp;out]')->not->toContain('[opt&out]')
+        ->and($mail->textPart())->toContain(TestCampaignMail::SAMPLE_UNSUBSCRIBE)->not->toContain('[opt&out]');
+});
+
+it('refuses an entry that is not a campaign, even to a user who could test one', function (): void {
+    $action = new SendTestEmail;
+
+    expect($action->authorize(testSendUser('aeb-super', super: true), testSendEntry('pages')))->toBeFalse();
+});
+
+it('reports a mailer failure plainly, logs it, and does not count it against the hour', function (): void {
+    $log = Log::spy();
+    Mail::shouldReceive('to')->andThrow(new TransportException('Connection could not be established with host mail.internal.example'));
+    $entry = testSendEntry();
+    test()->actingAs(testSendUser('aeb-sender', ['access cp', 'view campaigns entries', SendTestEmail::PERMISSION]));
+
+    expect(fn (): string => (new SendTestEmail)->run(collect([$entry]), ['recipients' => 'one@example.test']))
+        ->toThrow(RuntimeException::class, "The test could not be sent through the site's mailer. The error is in the site's log.")
+        ->and(RateLimiter::attempts('aether-email-builder:test-send:aeb-sender'))->toBe(0);
+    $log->shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => $message === 'A campaign test email could not be sent.' && $context['entry'] === $entry->id());
+});
+
+it("puts the banner after the body tag, or first, in HTML without the add-on's wrapper", function (string $html, string $expected): void {
+    $campaign = new CompiledCampaign('Subject', '', new CompiledEmail($html), 'Text');
+
+    expect(new TestCampaignMail($campaign, '[unsubscribe]')->htmlPart())->toBe(str_replace('BANNER', TestCampaignMail::BANNER, $expected));
+})->with([
+    'a body tag' => ['<html><BODY class="x"><p>Hi</p></BODY></html>', "<html><BODY class=\"x\">\nBANNER<p>Hi</p></BODY></html>"],
+    'no body tag' => ['<p>Hi</p>', 'BANNER<p>Hi</p>'],
+]);
