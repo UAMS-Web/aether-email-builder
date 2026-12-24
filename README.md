@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts; it previews, checks and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, and previews it; it sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -158,6 +158,15 @@ A campaign entry's actions include **Preview email**, which opens the campaign's
 - **Plain text**: the plain-text part.
 
 A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+
+## Dispatchers
+
+A dispatcher hands a checked, compiled campaign to a sending service, after the preflight gate, approval and freezing. The add-on ships and tests exactly two:
+
+- **Sendy**: creates and sends the campaign through a Sendy install's API, to Sendy lists ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18));
+- **Laravel mailer**: sends a one-off campaign through the host's configured mailer, to a set of addresses ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)).
+
+No other dispatcher is shipped. Neither is released yet, so the add-on sends nothing today. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
 
 ## License
 

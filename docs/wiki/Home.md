@@ -20,6 +20,7 @@ The pages in this folder are skeletons, one per page shape the `github-wiki` ski
 ## Reference
 
 - [Reference](Reference.md): every setting, tag, command or permission of one area.
+- [Dispatchers](Dispatchers.md): the contract a sending service's dispatcher keeps, and the gate before it.
 
 ## Project
 
