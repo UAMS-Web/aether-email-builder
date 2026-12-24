@@ -11,3 +11,7 @@ node_modules/
 
 # JUnit reports written for the band checks
 /junit-*.xml
+
+# Playwright output; the baselines live in tests/Browser/screenshots and are kept
+/test-results/
+/playwright-report/
