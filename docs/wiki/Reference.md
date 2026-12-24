@@ -17,7 +17,7 @@ The fieldtype `aether_email_content` is a Bard field that offers the registered 
 
 ## Email templates
 
-The `EmailTemplateRegistry` holds the templates, each with a handle, a label, a layout view, its allowed sets and a preflight profile name. The add-on registers `newsletter`, which allows every email set and uses the profile `newsletter`. Each template becomes a blueprint of the campaign collection, with a `title` field and a `Content` field (`email_builder`) offering exactly its sets. A set a template names that is unknown, or turned off by either disabled list, stops the boot with a message naming it.
+The `EmailTemplateRegistry` holds the templates, each with a handle, a label, a layout view, its allowed sets and a preflight profile name. The add-on registers `newsletter`, which allows every email set still on and uses the profile `newsletter`, unless the site registers its own `newsletter`. Each template becomes a blueprint of the campaign collection, with a `title` field and a `Content` field (`email_builder`) offering exactly its sets. A set a template names that is unknown, or turned off by either disabled list, stops the boot with a message naming it. The collection's blueprints come only from the add-on's directory and `resources/blueprints/vendor/collections/<collection>/`, not from `resources/blueprints/collections/<collection>/`.
 
 `php artisan aether-email-builder:templates` prints each template's handle, label, layout view, allowed sets and profile.
 

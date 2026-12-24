@@ -186,7 +186,7 @@ it('lists each template with its handle, layout view and allowed sets', function
 
 it('removes the blueprint of a template that is no longer registered', function (): void {
     $directory = ServiceProvider::templateBlueprintDirectory();
-    file_put_contents($directory.'/retired.yaml', "title: Retired\n");
+    file_put_contents($directory.'/retired.yaml', TemplateBlueprints::MARKER."\ntitle: Retired\n");
 
     rewriteTemplateBlueprints();
 
@@ -212,4 +212,61 @@ it('serves the campaign collection named in the config', function (): void {
 
     expect(ServiceProvider::campaignCollection())->toBe('mailings')
         ->and(array_keys(campaignBlueprints()))->toContain('newsletter');
+});
+
+it('boots with a set turned off, leaving it out of the newsletter', function (string $key): void {
+    // Turn the spacer off, then register and boot the provider as a site's boot does
+    config([$key => ['email_spacer']]);
+    $provider = new ServiceProvider(app());
+    $provider->register();
+    $provider->bootAddon();
+
+    expect(app(EmailTemplateRegistry::class)->find('newsletter')?->sets)
+        ->toBe(array_values(array_diff(array_keys(EmailSets::SETS), ['email_spacer'])));
+})->with([
+    'the add-on list' => ['aether-email-builder.email_blocks.disabled'],
+    'the page builder list' => ['aether-page-builder.sets.disabled'],
+]);
+
+it('leaves the newsletter out when every set is turned off', function (): void {
+    config(['aether-email-builder.email_blocks.disabled' => array_keys(EmailSets::SETS)]);
+    $provider = new ServiceProvider(app());
+    $provider->register();
+    $provider->bootAddon();
+
+    expect(app(EmailTemplateRegistry::class)->all())->toBe([]);
+});
+
+it('lets a configured template replace the newsletter', function (): void {
+    config(['aether-email-builder.templates' => [
+        'newsletter' => ['label' => 'Site newsletter', 'layout' => 'emails.layouts.newsletter', 'sets' => ['email_text']],
+    ]]);
+    $provider = new ServiceProvider(app());
+    $provider->register();
+    $provider->bootAddon();
+
+    expect(app(EmailTemplateRegistry::class)->find('newsletter')?->label)->toBe('Site newsletter');
+});
+
+it('leaves a file it did not write in the blueprint directory', function (): void {
+    $path = ServiceProvider::templateBlueprintDirectory().'/host_own.yaml';
+    file_put_contents($path, "title: Host\n");
+
+    rewriteTemplateBlueprints();
+
+    expect(is_file($path))->toBeTrue();
+    unlink($path);
+});
+
+it('writes no blueprint while Statamic is still booting', function (): void {
+    // Empty the directory, then boot the add-on as Statamic does, before it has finished
+    $directory = ServiceProvider::templateBlueprintDirectory();
+    array_map(unlink(...), glob($directory.'/*.yaml') ?: []);
+    app()->offsetUnset('statamic.booted');
+
+    new ServiceProvider(app())->bootAddon();
+    $written = glob($directory.'/*.yaml') ?: [];
+    app()->instance('statamic.booted', true);
+
+    expect($written)->toBe([]);
 });

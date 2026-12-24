@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder;
 use InvalidArgumentException;
 use Statamic\Facades\Blueprint;
 use Statamic\Providers\AddonServiceProvider;
+use Statamic\Statamic;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
@@ -79,28 +80,39 @@ class ServiceProvider extends AddonServiceProvider
      *
      * Statamic runs this once every provider has booted, so a template a site registered from
      * its own provider's boot() is already in the registry, and the built-in template of the
-     * same handle is left to it.
+     * same handle is left to it, as it is to a configured template of that handle. A built-in
+     * template allows only the sets still on, and is left out when none is.
      */
     public function bootAddon(): void
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
 
-        // Register the built-in templates a site has not registered itself
+        // Register the site's configured templates, which may replace a built-in one
+        $this->registerConfiguredTemplates($templates, config('aether-email-builder.templates', []));
+
+        // Register the built-in templates the site has not registered itself, with the sets still on
+        $offered = $templates->offeredSets();
         foreach (self::BUILT_IN_TEMPLATES as $handle => $template) {
-            if (! $templates->has($handle)) {
-                $templates->register($handle, $template['label'], $template['layout'], $template['sets'], $template['profile']);
+            $sets = array_values(array_intersect($template['sets'], $offered));
+            if (! $templates->has($handle) && $sets !== []) {
+                $templates->register($handle, $template['label'], $template['layout'], $sets, $template['profile']);
             }
         }
-
-        // Register the site's configured templates
-        $this->registerConfiguredTemplates($templates, config('aether-email-builder.templates', []));
 
         // Serve the written blueprints as the campaign collection's
         $directory = self::templateBlueprintDirectory();
         Blueprint::addNamespace('collections.'.self::campaignCollection(), $directory);
 
-        // Write them once the application has booted, after any later registration at boot
-        $this->app->booted(fn () => TemplateBlueprints::write($directory, $templates->all()));
+        // Write them once every add-on has booted. Statamic runs each add-on's bootAddon() inside
+        // one of Laravel's booted callbacks; a callback added there runs at once, while Statamic
+        // has not finished booting, and again after the rest, once it has. Only the second run
+        // writes, so a template another add-on registers from its own bootAddon() is written
+        // too. Outside a boot, as when this method is called again, the one run writes.
+        $this->app->booted(function () use ($directory, $templates): void {
+            if (Statamic::hasBooted()) {
+                TemplateBlueprints::write($directory, $templates->all());
+            }
+        });
     }
 
     /**

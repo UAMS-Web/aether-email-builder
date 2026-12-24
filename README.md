@@ -43,7 +43,7 @@ To turn a set off, list its handle in the published config. A handle listed in t
 
 A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view, `aether-email-builder::email.layouts.newsletter`, is a placeholder for now.
 
-Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ.
+Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ. Each file it writes starts with a marker line, and it removes only marked files whose template is gone. Because the add-on serves the collection's blueprints from that directory, Statamic no longer reads `resources/blueprints/collections/campaigns/`; a site that overrides a template's blueprint places it in `resources/blueprints/vendor/collections/campaigns/`, which then bypasses the template's set list.
 
 A site adds a template in the config, or from a provider's `boot()`:
 
@@ -64,7 +64,7 @@ app(\UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry::class)
     ->register('event', 'Event invitation', 'emails.layouts.event', ['email_heading', 'email_text', 'email_button']);
 ```
 
-A template registered from a provider under the handle `newsletter` replaces the add-on's own. A set a template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
+A template registered from a provider's `boot()`, or in the config, under the handle `newsletter` replaces the add-on's own. The add-on's `newsletter` allows the email sets still on, and is left out when every set is off. A set a site's template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. The field offers only a template's sets; it does not reject a saved set of another type. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
 
 On a site running a Statamic release before 6.45.0, the campaign collection's blueprints fail to load with `Undefined array key 0` unless the site applies the patch in [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms) (`statamic-blueprint-namespace-slash.patch`, upstream statamic/cms#15881).
 

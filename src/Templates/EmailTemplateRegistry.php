@@ -39,7 +39,7 @@ final class EmailTemplateRegistry
      * @param  string  $handle  The template's handle, which is also its blueprint's handle.
      * @param  string  $label  The name the template picker shows.
      * @param  string  $layout  The view that lays the compiled email out.
-     * @param  array<mixed>  $sets  The email set handles the template offers, in picker order.
+     * @param  array<mixed>  $sets  The email set handles the template offers; the field lists them in the registry's order.
      * @param  string  $profile  The name of the preflight profile that applies to the template.
      * @return EmailTemplate The registered template.
      *
@@ -120,7 +120,7 @@ final class EmailTemplateRegistry
      *
      * @return list<string>
      */
-    private function offeredSets(): array
+    public function offeredSets(): array
     {
         // Collect the handles of every group the registry lists
         $handles = [];

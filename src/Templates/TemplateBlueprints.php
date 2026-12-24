@@ -13,7 +13,8 @@ use Statamic\Facades\YAML;
  * Statamic lists a collection's blueprints from YAML files only, so the blueprints
  * are written to a directory the add-on owns, which the provider serves as the
  * campaign collection's blueprint namespace. A file is rewritten only when its
- * content changes, and a file for a template no longer registered is removed.
+ * content changes, and a file the add-on wrote for a template no longer registered
+ * is removed. A file without the add-on's marker line is never touched.
  */
 final class TemplateBlueprints
 {
@@ -21,6 +22,11 @@ final class TemplateBlueprints
      * The handle of the field that holds a campaign's email content.
      */
     public const string CONTENT_FIELD = 'email_builder';
+
+    /**
+     * The first line of every blueprint file the add-on writes, which marks it as the add-on's to replace or remove.
+     */
+    public const string MARKER = '# Written by aether-email-builder from its template registry. Changes here are overwritten.';
 
     /**
      * The blueprint contents of a template.
@@ -71,7 +77,7 @@ final class TemplateBlueprints
         $written = [];
         foreach ($templates as $index => $template) {
             $path = $directory.'/'.$template->handle.'.yaml';
-            $yaml = YAML::dump(self::contents($template, $index + 1));
+            $yaml = self::MARKER."\n".YAML::dump(self::contents($template, $index + 1));
             $written[] = $path;
 
             if (is_file($path) && file_get_contents($path) === $yaml) {
@@ -87,11 +93,29 @@ final class TemplateBlueprints
             }
         }
 
-        // Remove the blueprint of a template that is no longer registered
+        // Remove a blueprint the add-on wrote for a template that is no longer registered, and leave any other file
         foreach (glob($directory.'/*.yaml') ?: [] as $path) {
-            if (! in_array($path, $written, true)) {
+            if (! in_array($path, $written, true) && self::isWrittenByAddon($path)) {
                 unlink($path);
             }
         }
+    }
+
+    /**
+     * Whether a file starts with the marker the add-on writes.
+     *
+     * @param  string  $path  The file.
+     */
+    private static function isWrittenByAddon(string $path): bool
+    {
+        $handle = fopen($path, 'r');
+        if ($handle === false) {
+            return false;
+        }
+
+        $first = fgets($handle);
+        fclose($handle);
+
+        return is_string($first) && rtrim($first, "\r\n") === self::MARKER;
     }
 }
