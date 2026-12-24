@@ -6,9 +6,11 @@ namespace UAMSWeb\Aether\EmailBuilder;
 
 use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
+use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
+use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
@@ -45,6 +47,24 @@ class ServiceProvider extends AddonServiceProvider
             'sets' => ['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer'],
             'profile' => 'newsletter',
         ],
+    ];
+
+    /**
+     * The add-on's Control Panel routes: a campaign's preview page and the email it frames.
+     *
+     * @var array<string, string>
+     */
+    protected $routes = [
+        'cp' => __DIR__.'/../routes/cp.php',
+    ];
+
+    /**
+     * The entry action that opens a campaign's preview page.
+     *
+     * @var list<class-string<Action>>
+     */
+    protected $actions = [
+        PreviewCampaign::class,
     ];
 
     /**

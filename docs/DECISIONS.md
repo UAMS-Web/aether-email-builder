@@ -138,3 +138,12 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Companion.** The host's pack for the UAMS sites, UAMS-Web/uams-statamic#2341.
 
+## 2026-12-24: A campaign is previewed on the add-on's own Control Panel page (#17)
+
+**Decision.** A campaign is previewed on a Control Panel page the add-on serves, opened by a **Preview email** entry action. The page shows the saved campaign's preflight result, its compiled email in a sandbox frame, and its plain-text part, to a user who may view the entry.
+
+**Why.** It works in any host with no route on the campaign collection and no host setup, and needs no Control Panel JavaScript: the page is Blade, and it opens from Statamic's entry actions menu.
+
+**Rejected.** Statamic's live preview targets: live preview shows only for a collection that has a route, so each host would have to give campaigns a route, and published campaigns would get a page on the site. Giving the collection a route with the add-on's own page only as a later follow-up: it makes the preview depend on host setup first. Hooking the page into live preview where a host does give the collection a route, which would also show unsaved changes, is a separate, later ticket.
+
+**Companion.** The preview toolbar (widths, dark mode, download) is #7.

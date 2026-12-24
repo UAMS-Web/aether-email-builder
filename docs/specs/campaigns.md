@@ -1,6 +1,6 @@
 # Campaigns: content model, compiler contract and preflight rules
 
-This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, and the preflight rules a campaign is checked against before it is sent.
+This is the companion #17 asks for. It describes what a campaign holds, what compiling one promises, the preflight rules a campaign is checked against before it is sent, and its preview.
 
 ## Content model
 
@@ -80,3 +80,11 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
 
 Three items of the guardrail catalog hold by construction, so no rule checks them: text contrast (`EmailPalette` refuses a pair below 4.5:1 in either mode), the body text size (16px, fixed in the layout) and the button's tap target (fixed padding). Brand, sender-domain, health-privacy, nondiscrimination and list-provenance rules encode one organization's policy and belong in the host's pack (#12).
+
+## Preview
+
+The add-on's **Preview email** entry action, offered on one campaign entry at a time to a user who may view it, opens the campaign's preview page in the Control Panel at `cp/aether-email-builder/campaigns/{id}/preview`. It needs no route on the campaign collection, so it works in any host.
+
+- **Who can see it.** A Control Panel user for whom `can('view', $entry)` holds (Statamic's entry policy: a super user, or one who may view or edit the collection's entries in the entry's site). Any other Control Panel user gets a 403 (a user who may not use the Control Panel is turned away by Statamic before the page, and a signed-out one sent to sign in), and an id that is not an entry of the campaign collection a 404.
+- **What it shows.** The campaign as last saved: the preflight result, then the subject and the compiled HTML part in a sandbox frame, then the plain-text part. When the campaign does not compile, only the preflight result, whose `campaign.compiles` blocker says why. Every value is escaped, and sits inside `v-pre`, because Statamic compiles a Blade page's markup as a Vue template.
+- **The framed email.** Served at `.../preview/email` with `Content-Security-Policy: default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, so the email runs no script and remote images learn no Control Panel address.

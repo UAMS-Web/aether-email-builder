@@ -27,6 +27,10 @@ The `EmailTemplateRegistry` holds the templates, each with a handle, a label, a 
 
 On Statamic before 6.45.0, the campaign blueprints load only with the patch `statamic-blueprint-namespace-slash.patch` from `uams-web/patches-statamic-cms` applied.
 
+## Campaign preview
+
+A campaign entry's actions include **Preview email**, which opens `cp/aether-email-builder/campaigns/{id}/preview`: the saved campaign's preflight result, its subject and compiled email in a sandbox frame, and its plain-text part. Only a user who may view the entry can open it, and the campaign collection needs no route. Save a change before previewing it; the page does not show unsaved edits.
+
 ## Example
 
 ```php

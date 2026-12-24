@@ -149,6 +149,16 @@ public function boot(): void
 }
 ```
 
+## Preview
+
+A campaign entry's actions include **Preview email**, which opens the campaign's preview page in the Control Panel. The page shows the campaign as last saved:
+
+- **Preflight**: every blocker and warning, with its rule and authority;
+- **Email**: the subject and the compiled HTML part, framed with no scripts;
+- **Plain text**: the plain-text part.
+
+A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
