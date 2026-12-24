@@ -26,7 +26,7 @@ php artisan vendor:publish --tag=aether-email-builder-config
 
 The add-on registers six email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
 
-Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`, which is a placeholder for now. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
+Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
 The image set takes the address of a hosted image and its alternative text; it does not pick from an asset container yet.
 
@@ -41,7 +41,7 @@ To turn a set off, list its handle in the published config. A handle listed in t
 
 ## Email templates
 
-A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view, `aether-email-builder::email.layouts.newsletter`, is a placeholder for now.
+A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view is `aether-email-builder::email.layouts.newsletter`.
 
 Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ. Each file it writes starts with a marker line, and it removes only marked files whose template is gone. Because the add-on serves the collection's blueprints from that directory, Statamic no longer reads `resources/blueprints/collections/campaigns/`; a site that overrides a template's blueprint places it in `resources/blueprints/vendor/collections/campaigns/`, which then bypasses the template's set list.
 

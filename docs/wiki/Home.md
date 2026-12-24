@@ -1,17 +1,11 @@
-Replace this paragraph with what the add-on does and who it is for.
+Aether Email Builder is a Statamic add-on for writing email campaigns in the Control Panel. An editor builds a campaign from email blocks, and the add-on compiles it to email-safe HTML and a plain-text part, checks it against preflight rules, and previews it, with the sending site's header and footer added for them. It is for site teams who send newsletters and announcements and want each one to render in mail clients and carry the required footer without hand-written HTML.
 
-This wiki holds the documentation: a walkthrough, task guides by role, the reference, and troubleshooting. The [README](https://github.com/UAMS-Web/aether-email-builder#readme) keeps an overview, the requirements and installation.
-
-The pages in this folder are skeletons, one per page shape the `github-wiki` skill describes. Copy each, fill it in, rename it for its subject, and keep Home, the sidebar and the footer listing the same pages under the same labels.
+This wiki holds the documentation: a walkthrough, troubleshooting, and the reference. The [README](https://github.com/UAMS-Web/aether-email-builder#readme) keeps an overview, the requirements and installation.
 
 ## Getting started
 
 - [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation): add the package to a Statamic install.
-- [Walkthrough](Walkthrough.md): a first use of the add-on, from nothing to a visible result.
-
-## Guides
-
-- [Task guide](Task-guide.md): one task, the steps, and the reference it used.
+- [Walkthrough](Walkthrough.md): a first campaign, from an empty collection to a checked preview.
 
 ## Troubleshooting
 
@@ -19,7 +13,7 @@ The pages in this folder are skeletons, one per page shape the `github-wiki` ski
 
 ## Reference
 
-- [Reference](Reference.md): every setting, tag, command or permission of one area.
+- [Reference](Reference.md): every setting in the add-on's config file.
 - [Dispatchers](Dispatchers.md): the contract a sending service's dispatcher keeps, and the gate before it.
 
 ## Project
