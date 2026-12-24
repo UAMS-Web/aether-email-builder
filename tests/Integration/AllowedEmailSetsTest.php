@@ -105,6 +105,12 @@ it('names each refused set once', function (): void {
     ]);
 });
 
+it('refuses a refused set nested inside another node', function (): void {
+    $quote = ['type' => 'blockquote', 'content' => [emailSetNode('email_text'), emailSetNode('email_spacer')]];
+
+    expect(validateCampaignContent(['email_text'], [$quote]))->toBe(["The set 'email_spacer' is not one this template allows."]);
+});
+
 it('refuses a set node with no type', function (): void {
     // Call the rule directly: Bard's own set rules read the type before any rule runs
     $failed = [];
