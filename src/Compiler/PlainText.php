@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Compiler;
+
+use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+
+/**
+ * Writes a campaign's plain-text part from the same blocks its HTML part is compiled from.
+ *
+ * A link keeps its address beside its text, a button becomes its label and
+ * address, and an image becomes its alternative text in brackets, so the text
+ * part says everything the HTML part does.
+ */
+final class PlainText
+{
+    /**
+     * The line a divider becomes.
+     */
+    private const string DIVIDER = '----------';
+
+    /**
+     * The plain-text part of a campaign.
+     *
+     * @param  list<array<string, mixed>>  $blocks  The blocks, as {@see EmailCompiler::rows()} takes them.
+     * @param  BrandValues  $brand  The sending site's brand values.
+     * @param  string  $unsubscribe  The unsubscribe link placeholder the sending service fills in.
+     */
+    public static function of(array $blocks, BrandValues $brand, string $unsubscribe): string
+    {
+        // The header: the site, and its parent entity
+        $parts = [$brand->parentName === null ? $brand->siteName : $brand->siteName."\n".$brand->parentName];
+
+        // Each block, in order
+        foreach ($blocks as $block) {
+            $part = self::block($block);
+            if ($part !== '') {
+                $parts[] = $part;
+            }
+        }
+
+        // The footer: notices, the sender and its address, and the unsubscribe link
+        $parts[] = self::DIVIDER;
+        array_push($parts, ...$brand->notices);
+        $parts[] = implode("\n", [$brand->siteName, ...$brand->postalAddress]);
+        $parts[] = 'Unsubscribe: '.$unsubscribe;
+
+        return implode("\n\n", $parts)."\n";
+    }
+
+    /**
+     * One block as text.
+     *
+     * @param  array<string, mixed>  $block  The block.
+     */
+    private static function block(array $block): string
+    {
+        $value = fn (string $key): string => trim(is_scalar($block[$key] ?? null) ? (string) $block[$key] : '');
+
+        return match ($block['type'] ?? null) {
+            'text' => self::fromHtml($value('text')),
+            'email_heading' => $value('text'),
+            'email_text' => (string) preg_replace('/\R\s*\R/', "\n\n", $value('text')),
+            'email_button' => $value('label').': '.$value('url'),
+            'email_image' => '['.$value('alt').']',
+            'email_divider' => self::DIVIDER,
+            default => '',
+        };
+    }
+
+    /**
+     * The editor's rich-text HTML as text, with each link's address after its text.
+     *
+     * @param  string  $html  The HTML.
+     */
+    private static function fromHtml(string $html): string
+    {
+        // Write each link as its text and address
+        $html = (string) preg_replace_callback('#<a\b[^>]*\bhref\s*=\s*(["\'])(.*?)\1[^>]*>(.*?)</a>#is', function (array $match): string {
+            $url = html_entity_decode($match[2], ENT_QUOTES | ENT_HTML5);
+            $text = trim(html_entity_decode(strip_tags($match[3]), ENT_QUOTES | ENT_HTML5));
+
+            return htmlspecialchars($text === '' || $text === $url ? $url : "{$text} ({$url})", ENT_QUOTES | ENT_HTML5);
+        }, $html);
+
+        // Break lines and paragraphs where the HTML does, then drop the tags
+        $html = (string) preg_replace('#<br\s*/?>#i', "\n", $html);
+        $html = (string) preg_replace('#<li\b[^>]*>#i', '- ', $html);
+        $html = (string) preg_replace('#</(p|h[1-6]|li|blockquote|ul|ol)>#i', "\n\n", $html);
+
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5);
+
+        // Trim each line, and keep no more than one blank line in a row
+        $lines = array_map(trim(...), preg_split('/\R/', $text) ?: []);
+
+        return trim((string) preg_replace("/\n{3,}/", "\n\n", implode("\n", $lines)));
+    }
+}

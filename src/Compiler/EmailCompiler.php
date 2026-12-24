@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use InvalidArgumentException;
 use TijsVerkoyen\CssToInlineStyles\CssToInlineStyles;
+use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 
@@ -40,6 +41,13 @@ final class EmailCompiler
      * @var array<string, array{int, int}>
      */
     private const array HEADING_SIZES = ['h1' => [28, 36], 'h2' => [22, 30], 'h3' => [18, 26]];
+
+    /**
+     * The elements a rich-text block may hold: what bold, italic, links and lists render.
+     *
+     * @var list<string>
+     */
+    private const array RICH_TEXT_ELEMENTS = ['p', 'br', 'strong', 'b', 'em', 'i', 'a', 'ul', 'ol', 'li'];
 
     /**
      * The tallest spacer a block may ask for, in pixels.
@@ -85,12 +93,64 @@ final class EmailCompiler
                 throw new InvalidArgumentException("Block {$index} is the set '{$name}', which the email template '{$template->handle}' does not allow.");
             }
 
+            // Refuse rich text holding an element the campaign's formatting does not offer, such as an image
+            if ($type === 'text') {
+                self::checkRichText($index, self::scalar($block['text'] ?? null));
+            }
+
+            // Refuse an image with no alternative text, which a reader would never hear or see
+            if ($type === 'email_image' && trim(self::scalar($block['alt'] ?? null)) === '') {
+                throw new InvalidArgumentException("Block {$index}, an image, has no alternative text.");
+            }
+
             /** @var array<string, mixed> $block */
             $view = $type === 'text' ? 'aether-email-builder::email.text' : EmailSets::view($type);
             $rows .= self::render($view, [...$this->blockData($type, $block), 'palette' => $palette->light]);
         }
 
         return $rows;
+    }
+
+    /**
+     * The header row: the sending site's logo lockup and name, and its parent entity's lockup.
+     *
+     * @param  BrandValues  $brand  The sending site's brand values.
+     * @param  EmailPalette  $palette  The colors to use.
+     * @return string The row.
+     *
+     * @throws InvalidArgumentException When a logo address is not an absolute web address.
+     */
+    public function header(BrandValues $brand, EmailPalette $palette): string
+    {
+        return self::render('aether-email-builder::email.header', [
+            'site_name' => e($brand->siteName),
+            'logo_url' => $brand->logoUrl === null ? '' : e(self::url($brand->logoUrl, ['http', 'https'])),
+            'logo_alt' => e($brand->logoAlt !== '' ? $brand->logoAlt : $brand->siteName),
+            'parent_name' => e($brand->parentName ?? ''),
+            'parent_logo_url' => $brand->parentLogoUrl === null ? '' : e(self::url($brand->parentLogoUrl, ['http', 'https'])),
+            'palette' => $palette->light,
+        ]);
+    }
+
+    /**
+     * The footer row: the site's notices, its name and postal address, and the unsubscribe link.
+     *
+     * The unsubscribe address is the sending service's placeholder, such as
+     * `[unsubscribe]`, which the service replaces with each recipient's link.
+     *
+     * @param  BrandValues  $brand  The sending site's brand values.
+     * @param  string  $unsubscribe  The unsubscribe link placeholder.
+     * @param  EmailPalette  $palette  The colors to use.
+     * @return string The row.
+     */
+    public function footer(BrandValues $brand, string $unsubscribe, EmailPalette $palette): string
+    {
+        return self::render('aether-email-builder::email.footer', [
+            'notices' => implode('', array_map(fn (string $notice): string => '<p class="aeb-footer-text">'.e($notice).'</p>', $brand->notices)),
+            'sender' => implode('<br>', array_map(e(...), [$brand->siteName, ...$brand->postalAddress])),
+            'unsubscribe' => e($unsubscribe),
+            'palette' => $palette->light,
+        ]);
     }
 
     /**
@@ -228,6 +288,29 @@ final class EmailCompiler
     }
 
     /**
+     * Refuse rich text that holds an element outside the formatting a campaign offers.
+     *
+     * The editor offers bold, italic, links and lists only, but Statamic renders
+     * images, headings, tables and code from saved content whatever its buttons
+     * offer, so content saved some other way could carry an image with no
+     * alternative text or an address nobody checked.
+     *
+     * @param  int|string  $index  The block's position, for the error.
+     * @param  string  $html  The rich text's HTML.
+     *
+     * @throws InvalidArgumentException When the HTML holds another element.
+     */
+    private static function checkRichText(int|string $index, string $html): void
+    {
+        preg_match_all('#<\s*/?\s*([a-zA-Z][a-zA-Z0-9-]*)#', $html, $matches);
+        foreach (array_unique(array_map(strtolower(...), $matches[1])) as $element) {
+            if (! in_array($element, self::RICH_TEXT_ELEMENTS, true)) {
+                throw new InvalidArgumentException("Block {$index}'s rich text holds a <{$element}> element, which a campaign's rich text does not allow.");
+            }
+        }
+    }
+
+    /**
      * Plain text as escaped paragraphs: a blank line starts a paragraph, a single line break stays one.
      *
      * @param  string  $text  The text.
@@ -275,6 +358,11 @@ final class EmailCompiler
             .aeb-button-link { background-color: {$c['button']}; border: 12px solid {$c['button']}; border-left-width: 24px; border-right-width: 24px; border-radius: 4px; color: {$c['button_text']}; display: inline-block; font-family: {$font}; font-size: 16px; font-weight: bold; line-height: 20px; text-decoration: none; }
             .aeb-divider { border-top: 1px solid {$c['divider']}; font-size: 1px; line-height: 1px; }
             .aeb-image { border: 0; display: block; height: auto; max-width: 100%; }
+            .aeb-logo { border: 0; display: block; height: auto; margin: 0 0 8px 0; max-width: 100%; }
+            .aeb-site-name { color: {$c['heading']}; font-family: {$font}; font-size: 18px; font-weight: bold; line-height: 24px; margin: 0; }
+            .aeb-parent { color: {$c['text']}; font-family: {$font}; font-size: 14px; line-height: 20px; margin: 4px 0 0 0; }
+            .aeb-footer-text { color: {$c['text']}; font-family: {$font}; font-size: 13px; line-height: 20px; margin: 0 0 12px 0; }
+            .aeb-footer-text a { color: {$c['link']}; text-decoration: underline; }
             CSS;
 
         foreach (self::HEADING_SIZES as $level => [$size, $lineHeight]) {
@@ -296,7 +384,7 @@ final class EmailCompiler
         return implode("\n", [
             ':root { color-scheme: light dark; supported-color-schemes: light dark; }',
             '@media only screen and (max-width: 620px) { .aeb-container { width: 100% !important; } .aeb-column { max-width: 100% !important; width: 100% !important; } .aeb-cell { padding-left: 16px !important; padding-right: 16px !important; } }',
-            "@media (prefers-color-scheme: dark) { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } }",
+            "@media (prefers-color-scheme: dark) { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } .aeb-site-name { color: {$d['heading']} !important; } .aeb-parent, .aeb-footer-text { color: {$d['text']} !important; } .aeb-footer-text a { color: {$d['link']} !important; } }",
         ]);
     }
 }

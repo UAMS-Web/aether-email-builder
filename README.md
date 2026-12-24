@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles, previews and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts; it previews, checks and sends nothing yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -78,7 +78,7 @@ On a site running a Statamic release before 6.45.0, the campaign collection's bl
 - the `color-scheme` and `supported-color-schemes` meta tags, and a `prefers-color-scheme: dark` block with the palette's dark values;
 - every light style written inline, so a client that strips the head keeps them; the head keeps the media queries and the `color-scheme` declaration.
 
-A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. The compiler renders the blocks it is given and nothing else; the brand values, footer, plain-text part and preflight checks come with the compiler work in #17.
+A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. An image must have alternative text, both when a campaign is saved and when it is compiled.
 
 The palette has a light and a dark value for each token. A site overrides any of them in the config; a palette in which text, a heading or a link on the surface, or button text on the button, falls below a 4.5:1 contrast in either mode is refused:
 
@@ -89,6 +89,34 @@ The palette has a light and a dark value for each token. A site overrides any of
     'dark' => [],
 ],
 ```
+
+## Campaigns
+
+A campaign's blueprint carries a title, a **Subject**, a **Preheader** and its **Content**. The content's rich text offers bold, italic, links and lists only; headings, images and the rest come from the email sets. Compiling refuses rich text holding any other element, such as an image saved outside the editor, so every image is a set with alternative text.
+
+`UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler::compile($entry)` compiles a campaign entry to its subject, preheader, HTML part and plain-text part. Both parts come from the same blocks on every compile, and nothing is stored on the entry. The header and footer come from the sending site, never from the campaign, so no campaign field can change them:
+
+- the header carries the site's logo lockup and name, and its parent entity's lockup or name when it is part of one;
+- the footer carries the notices the template's profile calls for, the site's name and postal address, and an unsubscribe link whose address is the sending service's placeholder (`unsubscribe_placeholder`, `[unsubscribe]` by default, the placeholder Sendy uses).
+
+The add-on reads these brand values from the `brand` config. A host that keeps them elsewhere binds its own `UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver`:
+
+```php
+// config/aether-email-builder.php
+'brand' => [
+    'default' => [
+        'logo_url' => 'https://example.com/email/logo.png',
+        'parent_name' => 'Example University',
+        'postal_address' => "100 Main Street\nSpringfield, AR 72000",
+        'notices' => ['patient' => ['Example Health does not discriminate on the basis of race, color, national origin, age, disability or sex.']],
+    ],
+    'sites' => [
+        'clinic' => ['logo_url' => 'https://example.com/email/clinic.png'],
+    ],
+],
+```
+
+A site with no postal address compiles with the address left out; the preflight check that blocks such a campaign comes with the rest of #17.
 
 ## License
 

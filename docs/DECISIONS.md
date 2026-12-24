@@ -117,3 +117,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** MJML: it needs Node, and a closed set of templates does not need a general compiler (#17 says the same). Styles written by hand in each partial: the colors would repeat in every partial and the dark-mode overrides could drift from them. A VML button for Outlook: a bordered link in a `bgcolor` cell renders there without one.
 
 **Companion.** None.
+
+## 2026-12-24: Campaign brand values come from a resolver the host can replace (#17)
+
+**Decision.** A campaign's header and footer (logo lockup, site name, parent entity, postal address, profile notices) come from a `BrandResolver` given the sending site and the template. The add-on binds `ConfigBrandResolver`, which reads the `brand` config; a host binds its own to read its globals or organization entries. The compiler takes no brand value from the campaign, the plain-text part is written from the same blocks as the HTML part, and neither part is stored on the entry. The unsubscribe link's address is a configured placeholder for the sending service to fill.
+
+**Why.** Where a site keeps its brand values is the host's business: the UAMS site keeps them in its multisite globals and brand organization entries, which an add-on cannot assume. A resolver is the same seam #12 chose for preflight rules, so the host's provider registers both. Taking nothing from the campaign is what makes the footer impossible to remove from a campaign.
+
+**Rejected.** Reading the UAMS globals directly: it ties a public add-on to one host's blueprints. Brand fields on the campaign blueprint: any field an editor can fill is a field that can override the lockup or blank the address. Storing the compiled HTML on the entry: a stored-HTML field is a raw-HTML block by another name (#17).
+
+**Companion.** The host's resolver for the UAMS sites is host work, with its preflight pack (UAMS-Web/uams-statamic#2341).

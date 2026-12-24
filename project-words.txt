@@ -11,6 +11,7 @@
 # its inputs, the coverage steps), and `strtolower` is the PHP function inside the Pest mutator name
 # `UnwrapStrtolower` that the pcov-setup skill quotes (UAMS-Web/uams-claude-skills#839).
 # `preheader` is the email term for the preview text after the subject, which the compiler renders (aether-email-builder#6).
+# `Sendy` is the sending service whose unsubscribe placeholder the campaign footer defaults to, a name that cannot be reworded (aether-email-builder#17).
 absint
 ABSPATH
 acfcdt
@@ -505,6 +506,7 @@ searchables
 secretbox
 securelb
 sendgrid
+Sendy
 seopress
 setpgrp
 settingsscreen

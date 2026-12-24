@@ -1,0 +1,8 @@
+{{# The sending site's lockup and name, and its parent entity's lockup. Every value arrives escaped, from the site's brand values. #}}
+<tr>
+<td class="aeb-cell aeb-header" style="padding-bottom: 16px; padding-top: 24px;">
+{{ if logo_url }}<img class="aeb-logo" src="{{ logo_url }}" alt="{{ logo_alt }}" width="200" style="width: 200px;">
+{{ /if }}<p class="aeb-site-name" style="margin: 0;">{{ site_name }}</p>
+{{ if parent_name }}<p class="aeb-parent" style="margin: 4px 0 0 0;">{{ if parent_logo_url }}<img class="aeb-logo" src="{{ parent_logo_url }}" alt="{{ parent_name }}" width="160" style="width: 160px;">{{ else }}{{ parent_name }}{{ /if }}</p>
+{{ /if }}</td>
+</tr>
