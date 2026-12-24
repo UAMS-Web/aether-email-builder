@@ -64,7 +64,7 @@ app(\UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry::class)
     ->register('event', 'Event invitation', 'emails.layouts.event', ['email_heading', 'email_text', 'email_button']);
 ```
 
-A template registered from a provider's `boot()`, or in the config, under the handle `newsletter` replaces the add-on's own. The add-on's `newsletter` allows the email sets still on, and is left out when every set is off. A set a site's template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. The field offers only a template's sets; it does not reject a saved set of another type. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
+A template registered from a provider's `boot()`, or in the config, under the handle `newsletter` replaces the add-on's own. The add-on's `newsletter` allows the email sets still on, and is left out when every set is off. A set a site's template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. The field offers only a template's sets, and a save holding any other set fails with a message naming it. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
 
 On a site running a Statamic release before 6.45.0, the campaign collection's blueprints fail to load with `Undefined array key 0` unless the site applies the patch in [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms) (`statamic-blueprint-namespace-slash.patch`, upstream statamic/cms#15881).
 

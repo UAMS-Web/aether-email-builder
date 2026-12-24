@@ -8,6 +8,7 @@ use Illuminate\Support\Arr;
 use Statamic\Fields\Field;
 use Statamic\Fieldtypes\Bard;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
+use UAMSWeb\Aether\EmailBuilder\Rules\AllowedEmailSets;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
 /**
@@ -63,13 +64,31 @@ class EmailContent extends Bard
     }
 
     /**
+     * The field's rules, with the refusal of a saved set its `allowed_sets` list leaves out.
+     *
+     * @return array<mixed>
+     */
+    public function rules(): array
+    {
+        $rules = parent::rules();
+
+        // Refuse a set outside the field's list, when it names one
+        $allowed = $this->field === null ? null : $this->config('allowed_sets');
+        if (is_array($allowed)) {
+            $rules[] = new AllowedEmailSets(array_values(array_filter($allowed, is_string(...))));
+        }
+
+        return $rules;
+    }
+
+    /**
      * Keep only the sets a field allows, and the groups that still hold one.
      *
      * A template's blueprint names its allowed sets in the field's `allowed_sets`
-     * option, so the editor offers only those. It narrows what is offered, not what
-     * is saved: Bard keeps a saved set of any type, so whatever reads a campaign's
-     * content must not assume every set in it is allowed. A field with no list, or a
-     * list that is not an array, offers every email set.
+     * option, so the editor offers only those, and {@see rules()} refuses a save
+     * holding any other. Content saved some other way is not checked, so whatever
+     * reads a campaign's content must still not assume every set in it is allowed.
+     * A field with no list, or a list that is not an array, offers every email set.
      *
      * @param  array<string, array<string, mixed>>  $groups  The grouped sets config.
      * @param  mixed  $allowed  The field's `allowed_sets` option.
