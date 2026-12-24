@@ -97,3 +97,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** A fallback blueprint (`Blueprint::setFallback`): it serves one blueprint per collection, not one per template. Writing into the host's `resources/blueprints`: it puts files the add-on rewrites into the host's repository. A host can still override a template's blueprint at `resources/blueprints/vendor/collections/<collection>/<handle>.yaml`, which Statamic reads before the namespace directory; that is the host's own choice and is accepted. Raising the Statamic floor to 6.45.0: that move is not this add-on's to make alone.
 
 **Companion.** None.
+
+## 2026-12-23: The add-on is licensed under MIT (#29)
+
+**Decision.** The add-on is licensed under the MIT license, copyright 2026 UAMS Web Services: a `LICENSE` file at the root, `"license": "MIT"` in `composer.json`, and the README's license line.
+
+**Why.** The project owner ruled on 2026-12-23 that the Aether add-ons use the MIT license, which settles for this repository the license the template left undeclared. The text matches `UAMS-Web/aether-sso`'s, licensed the same way in `UAMS-Web/aether-sso#25`.
+
+**Rejected.** Waiting on `UAMS-Web/uams-statamic#261`: the ruling covers the Aether add-ons.
+
+**Companion.** None.
