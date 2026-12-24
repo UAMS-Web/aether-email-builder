@@ -48,6 +48,7 @@
     "require": {
         "php": "^8.4",
         "statamic/cms": "^6.43.2",
+        "tijsverkoyen/css-to-inline-styles": "^2.2.5",
         "uams-web/aether-page-builder": ">=0.9 <1.0"
     },
     "require-dev": {

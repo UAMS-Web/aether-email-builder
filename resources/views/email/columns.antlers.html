@@ -1,0 +1,13 @@
+{{# A row of columns side by side. Each is an inline block that stacks on a narrow screen; Outlook's Word engine reads the ghost table in the conditional comments instead. #}}
+<tr>
+<td align="center" style="font-size: 0; padding: 0;">
+<!--[if mso]><table role="presentation" width="{{ table_width }}" cellpadding="0" cellspacing="0" border="0"><tr><td width="{{ width }}" valign="top"><![endif]-->
+{{ columns }}{{ unless first }}<!--[if mso]></td><td width="{{ width }}" valign="top"><![endif]-->
+{{ /unless }}<div class="aeb-column" style="display: inline-block; max-width: {{ width }}px; vertical-align: top; width: 100%;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse: collapse;">
+{{ rows }}
+</table>
+</div>
+{{ /columns }}<!--[if mso]></td></tr></table><![endif]-->
+</td>
+</tr>

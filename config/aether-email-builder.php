@@ -57,4 +57,13 @@ return [
     // collection's blueprints. Null uses storage/framework/aether-email-builder/blueprints.
     'template_blueprint_directory' => null,
 
+    // The colors compiled emails use, as overrides of the add-on's palette by token, each a
+    // #rrggbb value: background, surface, text, heading, link, button, button_text and divider.
+    // Every text pair (text, heading and link on surface, button_text on button) must keep a
+    // contrast of at least 4.5:1 in both modes, or the palette is refused.
+    'palette' => [
+        'light' => [],
+        'dark' => [],
+    ],
+
 ];

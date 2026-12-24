@@ -1,0 +1,36 @@
+{{# The document every compiled email shares: doctype, lang, viewport and color-scheme meta tags, the hidden preheader, and the 600px container Outlook reads from a ghost table. Every value arrives escaped. #}}
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{ title }}</title>
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
+<style>
+{{ head_css }}
+</style>
+</head>
+<body class="aeb-background" style="margin: 0; padding: 0; width: 100%; word-spacing: normal;">
+<div role="article" aria-roledescription="email" lang="{{ lang }}" class="aeb-background" style="margin: 0; padding: 0;">
+{{ if preheader }}<div class="aeb-preheader" style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; mso-hide: all; opacity: 0; overflow: hidden;">{{ preheader }}{{ preheader_filler }}</div>{{ /if }}
+<table role="presentation" class="aeb-background" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{{ palette:background }}" style="border-collapse: collapse;">
+<tr>
+<td align="center" style="padding: 24px 0;">
+<!--[if mso]><table role="presentation" align="center" width="{{ width }}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<div class="aeb-container" style="margin: 0 auto; max-width: {{ width }}px; width: 100%;">
+<table role="presentation" class="aeb-surface" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{{ palette:surface }}" style="border-collapse: collapse;">
+{{ body }}
+</table>
+</div>
+<!--[if mso]></td></tr></table><![endif]-->
+</td>
+</tr>
+</table>
+</div>
+</body>
+</html>
