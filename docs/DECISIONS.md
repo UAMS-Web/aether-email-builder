@@ -167,3 +167,11 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** An export-only package, which downloads the compiled files: it lets a campaign leave the app without the preflight gate. API dispatchers for Mailchimp and Constant Contact: each brings its own list, suppression and campaign model, and an API that changes, and no organization has asked for one yet.
 
 **Residual.** When a second organization asks for another service, the choice is revisited against its real requirements.
+
+## 2026-12-24: The preview toolbar is links, and the frame forces the scheme chosen (#7)
+
+**Decision.** The preview page's choices (email or plain text, desktop or mobile width, light or dark) are links that carry the choice in the query string, rendered by the server, so the page runs no script of its own. The framed email turns its dark-mode media query on for dark and off for light, so the frame shows the chosen scheme whatever the viewer's own setting. Mobile is 375 pixels, below the email's 620-pixel breakpoint.
+
+**Why.** Statamic compiles a Blade page as a Vue template and drops a script in it, so a scripted toolbar would mean a Vue component and a rebuilt bundle for three choices that a link already makes keyboard operable and accessibly named. A frame left to the viewer's preference showed the dark email under the Light choice for anyone whose browser prefers dark.
+
+**Rejected.** A Vue component with tabs and a resizable frame: more code and a build step, for no choice a link cannot make. Setting `color-scheme` on the frame element to reach the email's media query: browsers differ on whether a framed document follows it, and the server-side switch is the same in every browser.

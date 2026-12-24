@@ -46,7 +46,8 @@ Open the entry's actions menu and choose **Preview email**. The preview page sho
 
 - **Preflight**: every blocker and warning, each with its rule and the authority it enforces. A blocker would stop the campaign being sent.
 - **Email**: the subject and the compiled email, with your logo in the header and your address and an unsubscribe link in the footer.
-- **Plain text**: the plain-text part, made from the same blocks.
+
+Since v0.2.0, the toolbar above the email switches to the plain-text part made from the same blocks, narrows the email to a phone's width, shows it in dark mode, and downloads the HTML and the text as files for anyone reviewing the campaign outside the Control Panel.
 
 Fix what the preflight lists, save, and preview again. The preview always shows the campaign as last saved.
 

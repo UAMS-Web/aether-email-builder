@@ -154,10 +154,16 @@ public function boot(): void
 A campaign entry's actions include **Preview email**, which opens the campaign's preview page in the Control Panel. The page shows the campaign as last saved:
 
 - **Preflight**: every blocker and warning, with its rule and authority;
-- **Email**: the subject and the compiled HTML part, framed with no scripts;
-- **Plain text**: the plain-text part.
+- **Email**: the subject, then the compiled HTML part framed with no scripts, or its plain-text part.
 
-A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached. The preview toolbar, with widths, dark mode and a download, is #7.
+A toolbar above the email chooses what it shows. Each choice is a link, so the toolbar works from the keyboard and needs no script:
+
+- **Show**: the framed email, or the plain-text part;
+- **Width**: desktop, the full width of the page, or mobile, 375 pixels, narrower than the email's 620-pixel breakpoint;
+- **Color scheme**: light or dark. The frame shows the scheme chosen whatever the viewer's own setting, by turning the email's dark-mode styles on or off;
+- **Download**: the compiled HTML and the plain-text part as files named from the campaign's slug (`spring-news.html`, `spring-news.txt`, or `campaign` when there is no slug). The files are the email as compiled, with the dark-mode styles left to the reader's client.
+
+A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached, in a frame whose sandbox allows nothing. The page shows the campaign as last saved; showing edits before they are saved is #40.
 
 ## Test send
 

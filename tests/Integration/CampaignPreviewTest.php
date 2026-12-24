@@ -10,6 +10,9 @@ use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\User;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
+use UAMSWeb\Aether\EmailBuilder\Http\Controllers\CampaignPreviewController;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -147,7 +150,7 @@ it('shows the preflight result, the framed email and the text part of a campaign
         ->and($page)->toContain('<strong>Subject:</strong> RE: Spring news')
         ->and($page)->toContain('src="'.e(previewUrl($entry, '/email')).'"')
         ->and($page)->toContain('sandbox=""')
-        ->and($page)->toMatch('/<pre class="text"[^>]*>[^<]*Saved paragraph/');
+        ->and($page)->not->toContain('<pre class="text"');
 });
 
 it('keeps every campaign value inside v-pre, where the Control Panel reads no Vue expression', function (): void {
@@ -251,4 +254,180 @@ it('offers the preview action on one campaign, to a user who may view it, and op
         ->and($action->triggersFullPageRefresh())->toBeTrue()
         ->and($action->redirect(collect([$entry]), []))->toBe(previewUrl($entry))
         ->and($action->toArray()['confirm'])->toBeFalse();
+});
+
+/**
+ * The preview page's HTML for an entry, with the given choices in its query.
+ *
+ * @param  EntryObject  $entry  The campaign entry.
+ * @param  array<string, string>  $query  The page's choices.
+ */
+function previewPage(EntryObject $entry, array $query = []): string
+{
+    return (string) test()->get(previewUrl($entry).($query === [] ? '' : '?'.http_build_query($query)))->assertOk()->getContent();
+}
+
+/**
+ * The preview frame's opening tag on a page, failing when there is none.
+ *
+ * @param  string  $page  The page's HTML.
+ */
+function previewFrame(string $page): string
+{
+    if (preg_match('/<iframe\b[^>]*>/', $page, $match) !== 1) {
+        throw new RuntimeException('The page has no frame.');
+    }
+
+    return $match[0];
+}
+
+/**
+ * The links in a toolbar group, with their text and whether each is current.
+ *
+ * @param  string  $page  The page's HTML.
+ * @param  string  $name  The group's name: view, width or scheme.
+ * @return array<string, array{href: string, current: bool}>
+ */
+function previewChoices(string $page, string $name): array
+{
+    if (preg_match('/<div role="group" aria-labelledby="aeb-preview-'.$name.'".*?<\/div>/s', $page, $group) !== 1) {
+        throw new RuntimeException("The page has no {$name} group.");
+    }
+
+    preg_match_all('/<a href="([^"]+)" class="aeb-preview-choice" aria-current="(true|false)"[^>]*>([^<]+)<\/a>/', $group[0], $links, PREG_SET_ORDER);
+    $choices = [];
+    foreach ($links as [, $href, $current, $text]) {
+        $choices[$text] = ['href' => html_entity_decode($href), 'current' => $current === 'true'];
+    }
+
+    return $choices;
+}
+
+it('offers desktop and mobile widths, and frames the email at the one chosen', function (): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+
+    $desktop = previewPage($entry);
+    $mobile = previewPage($entry, ['width' => 'mobile', 'scheme' => 'dark']);
+
+    expect(previewFrame($desktop))->toContain('width: 100%;')->toContain('title="Email, desktop width, light mode"')
+        ->and(previewFrame($mobile))->toContain('width: 375px;')->toContain('title="Email, mobile width, dark mode"')
+        ->and(array_map(fn (array $link): bool => $link['current'], previewChoices($desktop, 'width')))->toBe(['Desktop' => true, 'Mobile' => false])
+        ->and(array_map(fn (array $link): bool => $link['current'], previewChoices($mobile, 'width')))->toBe(['Desktop' => false, 'Mobile' => true])
+        ->and(previewChoices($mobile, 'width')['Desktop']['href'])->toBe(previewUrl($entry).'?width=desktop&scheme=dark&view=email');
+});
+
+it('serves the email with its dark palette always on in dark mode, and always off in light mode', function (): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+    $compiled = app(CampaignCompiler::class)->compile($entry)->html->html;
+
+    $light = (string) $this->get(previewUrl($entry, '/email'))->getContent();
+    $dark = (string) $this->get(previewUrl($entry, '/email?scheme=dark'))->getContent();
+    $page = previewPage($entry, ['scheme' => 'dark']);
+
+    expect($compiled)->toContain(EmailCompiler::DARK_MEDIA_QUERY.' { .aeb-background')
+        ->and($light)->not->toContain(EmailCompiler::DARK_MEDIA_QUERY)
+        ->and($dark)->not->toContain(EmailCompiler::DARK_MEDIA_QUERY)
+        ->and($dark)->toContain('@media all { .aeb-background { background-color: #09090b !important; }')
+        ->and(str_replace('@media all { .aeb-background', EmailCompiler::DARK_MEDIA_QUERY.' { .aeb-background', $dark))->toBe($compiled)
+        ->and(str_replace('@media not all { .aeb-background', EmailCompiler::DARK_MEDIA_QUERY.' { .aeb-background', $light))->toBe($compiled)
+        ->and(previewFrame($page))->toContain('src="'.e(previewUrl($entry, '/email?scheme=dark')).'"')
+        ->and(array_map(fn (array $link): bool => $link['current'], previewChoices($page, 'scheme')))->toBe(['Light' => false, 'Dark' => true]);
+});
+
+it('shows the plain-text part of the same blocks in place of the frame', function (): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+
+    $page = previewPage($entry, ['view' => 'text']);
+    $text = app(CampaignCompiler::class)->compile($entry)->text;
+
+    expect($page)->not->toContain('<iframe')
+        ->and($page)->toMatch('/<pre class="text"[^>]*>[^<]*Saved paragraph/')
+        ->and($page)->toContain('>'.e($text).'</pre>')
+        ->and(array_map(fn (array $link): bool => $link['current'], previewChoices($page, 'view')))->toBe(['Email' => false, 'Plain text' => true]);
+});
+
+it('falls back to the default for a choice it does not know', function (): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+
+    $page = previewPage($entry, ['width' => 'tablet', 'scheme' => 'sepia', 'view' => 'source']);
+    $email = (string) $this->get(previewUrl($entry, '/email?scheme=sepia'))->getContent();
+
+    expect(previewFrame($page))->toBe(previewFrame(previewPage($entry)))
+        ->and($email)->toContain('@media not all { .aeb-background');
+});
+
+it('frames the email in a sandbox that allows no script, form, popup or navigation', function (): void {
+    previewAsSuper();
+    $frame = previewFrame(previewPage(previewEntry(previewData()), ['scheme' => 'dark', 'width' => 'mobile']));
+
+    expect($frame)->toContain(' sandbox="" ')
+        ->and($frame)->not->toContain('allow-')
+        ->and($frame)->not->toContain(' allow=');
+});
+
+it('downloads the compiled HTML and text as files named from the campaign slug', function (string $format, string $type): void {
+    previewAsSuper();
+    $entry = previewEntry(previewData());
+    $entry->slug('Spring News 2027');
+
+    $compiled = app(CampaignCompiler::class)->compile($entry);
+    $extension = CampaignPreviewController::DOWNLOADS[$format][0];
+
+    $response = $this->get(previewUrl($entry, "/download/{$format}"))->assertOk()
+        ->assertHeader('Content-Type', $type)
+        ->assertHeader('Content-Disposition', "attachment; filename=spring-news-2027.{$extension}")
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    expect($response->getContent())->toBe($format === 'html' ? $compiled->html->html : $compiled->text)
+        ->and(previewPage($entry))->toContain('href="'.e(previewUrl($entry, "/download/{$format}")).'" download');
+})->with([
+    'html' => ['html', 'text/html; charset=UTF-8'],
+    'text' => ['text', 'text/plain; charset=UTF-8'],
+]);
+
+it('names a download after the campaign when it has no slug', function (): void {
+    previewAsSuper();
+
+    $this->get(previewUrl(previewEntry(previewData()), '/download/text'))
+        ->assertHeader('Content-Disposition', 'attachment; filename=campaign.txt');
+});
+
+it('refuses a download of an unknown format, of a campaign that does not compile, or to a user who may not view it', function (): void {
+    $entry = previewEntry(previewData());
+    $broken = previewEntry([...previewData(), 'email_builder' => [['type' => 'email_image', 'image' => 'https://example.test/a.png', 'alt' => '']]]);
+
+    test()->actingAs(previewUserWith('aeb-nobody', ['access cp']));
+    $this->get(previewUrl($entry, '/download/html'))->assertForbidden();
+
+    previewAsSuper();
+    $this->get(previewUrl($entry, '/download/pdf'))->assertNotFound();
+    $this->get(previewUrl($broken, '/download/html'))->assertNotFound();
+});
+
+it('names every toolbar control and group, and marks one choice current in each group', function (): void {
+    previewAsSuper();
+    $page = previewPage(previewEntry(previewData()));
+
+    expect($page)->toContain('<nav class="aeb-preview-toolbar" aria-label="Preview options"')
+        ->and($page)->toContain('<span id="aeb-preview-view"')
+        ->and($page)->toContain('<span id="aeb-preview-width"')
+        ->and($page)->toContain('<span id="aeb-preview-scheme"')
+        ->and($page)->toContain('<span id="aeb-preview-download"')
+        ->and(array_keys(previewChoices($page, 'view')))->toBe(['Email', 'Plain text'])
+        ->and(array_keys(previewChoices($page, 'width')))->toBe(['Desktop', 'Mobile'])
+        ->and(array_keys(previewChoices($page, 'scheme')))->toBe(['Light', 'Dark']);
+
+    foreach (['view', 'width', 'scheme'] as $name) {
+        expect(array_filter(previewChoices($page, $name), fn (array $link): bool => $link['current']))->toHaveCount(1);
+    }
+
+    // No two links in the toolbar share a name, so a list of the page's links tells them apart
+    preg_match('/<nav class="aeb-preview-toolbar".*?<\/nav>/s', $page, $toolbar);
+    preg_match_all('/<a [^>]*>([^<]+)<\/a>/', $toolbar[0] ?? '', $names);
+    expect($names[1])->toHaveCount(8)->and(array_unique($names[1]))->toHaveCount(8)
+        ->and($names[1])->toContain('HTML file', 'Text file');
 });
