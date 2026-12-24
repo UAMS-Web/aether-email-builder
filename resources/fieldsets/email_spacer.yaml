@@ -1,0 +1,8 @@
+title: 'Email spacer'
+fields:
+  -
+    handle: height
+    field:
+      type: integer
+      display: 'Height in pixels'
+      default: 24

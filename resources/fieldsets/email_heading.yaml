@@ -1,0 +1,19 @@
+title: 'Email heading'
+fields:
+  -
+    handle: text
+    field:
+      type: text
+      display: Text
+      validate:
+        - required
+  -
+    handle: level
+    field:
+      type: button_group
+      display: Level
+      options:
+        h1: H1
+        h2: H2
+        h3: H3
+      default: h2

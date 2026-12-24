@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Tests;
 
+use Composer\InstalledVersions;
 use Illuminate\Foundation\Application;
+use Statamic\Addons\Manifest;
 use Statamic\Testing\AddonTestCase;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
+use UAMSWeb\Aether\PageBuilder\ServiceProvider as PageBuilderServiceProvider;
 
 /**
  * Base class for the Integration suite: boots a minimal Statamic through
@@ -32,6 +35,9 @@ abstract class TestCase extends AddonTestCase
      * Testbench calls this method ahead of registering providers, while
      * `getEnvironmentSetUp()` runs after they have registered.
      *
+     * It also registers the page builder's provider, which a host discovers through
+     * Composer but Testbench does not.
+     *
      * @param  Application  $app  The application being configured.
      * @return array<int, class-string> The providers to register, in boot order.
      */
@@ -44,7 +50,9 @@ abstract class TestCase extends AddonTestCase
             $_SERVER['STATAMIC_ADDONS_CACHE'] = $manifest;
         }
 
-        return parent::getPackageProviders($app);
+        // Boot the page builder beside the add-on, as a host that installs both does,
+        // so its shared registry and fieldtypes are the ones a page field reads
+        return [...parent::getPackageProviders($app), PageBuilderServiceProvider::class];
     }
 
     /**
@@ -60,7 +68,8 @@ abstract class TestCase extends AddonTestCase
      * between tests, so the check does not reach the network on every test.
      *
      * Statamic sets the store here rather than in `defineEnvironment()`, which runs
-     * first, so the override must follow the parent call.
+     * first, so the override must follow the parent call. Statamic's test case also
+     * writes the add-on manifest here, so the page builder is added to it after.
      *
      * @param  Application  $app  The application being configured.
      */
@@ -75,6 +84,19 @@ abstract class TestCase extends AddonTestCase
         if ($path !== null) {
             $app['config']->set('cache.stores.outpost.path', $path);
         }
+
+        // List the page builder as an installed add-on beside this one, as a host's Composer
+        // discovery does; Statamic's test case lists this add-on only, and an add-on missing
+        // from the manifest never boots, so its fieldtypes and shipped sets would be absent
+        $manifest = $app->make(Manifest::class);
+        $manifest->manifest = [...($manifest->manifest ?? []), 'uams-web/aether-page-builder' => [
+            'id' => 'uams-web/aether-page-builder',
+            'slug' => null,
+            'version' => InstalledVersions::getPrettyVersion('uams-web/aether-page-builder'),
+            'namespace' => 'UAMSWeb\\Aether\\PageBuilder',
+            'autoload' => 'src/',
+            'provider' => PageBuilderServiceProvider::class,
+        ]];
     }
 
     /**

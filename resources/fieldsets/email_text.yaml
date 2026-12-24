@@ -1,0 +1,9 @@
+title: 'Email text'
+fields:
+  -
+    handle: text
+    field:
+      type: textarea
+      display: Text
+      validate:
+        - required

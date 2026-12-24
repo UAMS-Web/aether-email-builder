@@ -75,3 +75,14 @@ Oldest first, one entry per closed decision, so **a new entry is appended to the
 **Rejected.** A family level such as `UAMSWeb\Aether\Email\Builder`: no second email package exists to share it. Keeping the template's README text so its tests pass: the README would describe the template, not the add-on.
 
 **Companion.** `UAMS-Web/aether-email-builder#1`.
+
+## 2026-12-23: The email sets live in a registry of the add-on's own (#4)
+
+**Decision.** The email sets are registered with the page builder's `BlockRegistry` class, but in an instance the add-on owns (`EmailSets`), read by the add-on's own `aether_email_content` Bard fieldtype. The handles carry an `email_` prefix, and `email_blocks.disabled` leaves a set unregistered.
+
+**Why.** The page builder's fieldtypes read the one registry the container shares, and `BlockRegistry` at `v0.9.1` has no notion of where an entry may be used, so a set registered there is offered in every page's article field. A separate instance keeps email sets out of page content with no page builder change. The separate instance still applies the page builder's `sets.disabled` list, and the prefix keeps a page set handle a host turns off, such as `image`, from turning off an email set.
+
+**Rejected.** Registering on the shared registry: every page would offer the email sets. Adding a scope to `BlockRegistry` in `uams-web/aether-page-builder`: it changes another package for a need only this add-on has so far, and this add-on would wait on that release.
+
+**Companion.** None.
+

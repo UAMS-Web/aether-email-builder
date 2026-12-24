@@ -1,0 +1,17 @@
+title: 'Email button'
+fields:
+  -
+    handle: label
+    field:
+      type: text
+      display: Label
+      validate:
+        - required
+  -
+    handle: url
+    field:
+      type: text
+      display: URL
+      input_type: url
+      validate:
+        - required
