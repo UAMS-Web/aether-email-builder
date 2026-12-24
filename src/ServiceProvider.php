@@ -10,9 +10,10 @@ use Statamic\Providers\AddonServiceProvider;
  * Service provider for the add-on.
  *
  * The host application discovers it through `extra.laravel.providers` in
- * `composer.json`. Register the add-on's tags, fieldtypes, listeners, routes and
- * the like here, using the properties `AddonServiceProvider` documents, or in
- * `bootAddon()` for anything that needs Statamic booted first.
+ * `composer.json`. It shares the {@see EmailSets} registry and fills it at boot.
+ * Statamic finds the email content fieldtype, each set's fieldset and the
+ * views in the add-on's `src` and `resources` folders, the last two under the
+ * `aether-email-builder` namespace, so none is listed here.
  */
 class ServiceProvider extends AddonServiceProvider
 {
@@ -38,10 +39,21 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * Boot the add-on once Statamic has booted.
+     * Share one email set registry across the application.
+     */
+    #[\Override]
+    public function register(): void
+    {
+        // Share one registry, so the fieldtype reads the sets the boot registered
+        $this->app->singleton(EmailSets::class);
+    }
+
+    /**
+     * Register the email sets the config leaves on.
      */
     public function bootAddon(): void
     {
-        // Register the add-on's behavior here
+        // Fill the email registry, leaving out the handles the config turns off
+        $this->app->make(EmailSets::class)->register(config('aether-email-builder.email_blocks.disabled', []));
     }
 }

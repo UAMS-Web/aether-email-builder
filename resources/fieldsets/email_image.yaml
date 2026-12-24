@@ -1,0 +1,16 @@
+title: 'Email image'
+fields:
+  -
+    handle: url
+    field:
+      type: text
+      display: 'Image URL'
+      instructions: 'The absolute address of a hosted image.'
+      input_type: url
+      validate:
+        - required
+  -
+    handle: alt
+    field:
+      type: text
+      display: 'Alternative text'

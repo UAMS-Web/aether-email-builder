@@ -25,6 +25,13 @@ declare(strict_types=1);
 
 return [
 
-    // 'some_key' => 'default',
+    'email_blocks' => [
+
+        // Email set handles to turn off, such as 'email_spacer'. A handle listed here is
+        // never registered, so the email content field does not offer it. This mirrors the
+        // page builder's `blocks.disabled` and `sets.disabled` lists for the email sets.
+        'disabled' => [],
+
+    ],
 
 ];
