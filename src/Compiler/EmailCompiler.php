@@ -18,8 +18,8 @@ use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
  * document type, `lang`, the viewport and color-scheme meta tags, the hidden
  * preheader, and a fixed-width container that Outlook's Word engine reads from a
  * ghost table in conditional comments. The palette's light values are then written
- * inline on every element; only the media queries (narrow screens and dark mode)
- * stay in the head, for the clients that keep it. Compiling reads no request state,
+ * inline on every element. The head keeps the media queries (narrow screens and
+ * dark mode) and the `color-scheme` declaration, for the clients that read it. Compiling reads no request state,
  * so the same input always gives the same HTML.
  */
 final class EmailCompiler
@@ -99,6 +99,8 @@ final class EmailCompiler
      * The columns share the content width evenly. Each is an inline block that
      * stacks under the one before on a narrow screen; Outlook's Word engine,
      * which ignores that width, reads the table in the conditional comments.
+     * The ghost table is the full content width, so a column row belongs at the
+     * top level of the email, not inside another column.
      *
      * @param  list<string>  $columns  The rows of each column, from {@see rows()}.
      * @return string A row holding the columns.
@@ -173,7 +175,7 @@ final class EmailCompiler
     }
 
     /**
-     * The view data of a block, with every value escaped for HTML.
+     * The view data of a block, with every value escaped for HTML except rich text, which is the editor's own HTML.
      *
      * @param  string  $type  The block's set handle, or `text`.
      * @param  array<string, mixed>  $block  The block's values.
@@ -193,11 +195,36 @@ final class EmailCompiler
                 return ['text' => $text('text'), 'level' => $level, 'size' => self::HEADING_SIZES[$level][0], 'line_height' => self::HEADING_SIZES[$level][1]];
             })(),
             'email_text' => ['html' => self::paragraphs(self::scalar($block['text'] ?? null))],
-            'email_button' => ['label' => $text('label'), 'url' => $text('url')],
-            'email_image' => ['url' => $text('url'), 'alt' => $text('alt'), 'width' => self::WIDTH - 64],
+            'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto']))],
+            'email_image' => ['url' => e(self::url($block['url'] ?? null, ['http', 'https'])), 'alt' => $text('alt'), 'width' => self::WIDTH - 64],
             'email_spacer' => ['height' => max(0, min(self::MAX_SPACER, (int) self::scalar($block['height'] ?? 24)))],
             default => [],
         };
+    }
+
+    /**
+     * A block's link or image address, refused unless it is absolute and uses an allowed scheme.
+     *
+     * A `javascript:` or `data:` address would run, or load, in whatever renders the
+     * compiled HTML, the Control Panel preview included, so only web and mail
+     * addresses pass.
+     *
+     * @param  mixed  $value  The address.
+     * @param  list<string>  $schemes  The schemes allowed.
+     *
+     * @throws InvalidArgumentException When the address is not absolute with an allowed scheme.
+     */
+    private static function url(mixed $value, array $schemes): string
+    {
+        $url = self::scalar($value);
+        $pattern = '/\A(?:'.implode('|', $schemes).'):[^\s]+\z/i';
+        if (preg_match($pattern, $url) !== 1) {
+            $allowed = implode(', ', $schemes);
+
+            throw new InvalidArgumentException("The address '{$url}' is not an absolute {$allowed} address.");
+        }
+
+        return $url;
     }
 
     /**

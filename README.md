@@ -76,9 +76,9 @@ On a site running a Statamic release before 6.45.0, the campaign collection's bl
 - a 600px container, and any row of columns, held for Outlook's Word engine by a ghost table in conditional comments;
 - a button drawn as a link in a table cell whose color Outlook reads from `bgcolor`, with no background image;
 - the `color-scheme` and `supported-color-schemes` meta tags, and a `prefers-color-scheme: dark` block with the palette's dark values;
-- every light style written inline, so a client that strips the head keeps them; only the media queries stay in the head.
+- every light style written inline, so a client that strips the head keeps them; the head keeps the media queries and the `color-scheme` declaration.
 
-The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. The compiler renders the blocks it is given and nothing else; the brand values, footer, plain-text part and preflight checks come with the compiler work in #17.
+A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. The compiler renders the blocks it is given and nothing else; the brand values, footer, plain-text part and preflight checks come with the compiler work in #17.
 
 The palette has a light and a dark value for each token. A site overrides any of them in the config; a palette in which text, a heading or a link on the surface, or button text on the button, falls below a 4.5:1 contrast in either mode is refused:
 

@@ -186,6 +186,18 @@ it('gives every element with a class an inline style, so nothing is lost when a 
 
     expect(count($classed))->toBeGreaterThan(10)
         ->and($unstyled)->toBe([]);
+
+    // Each class rule's own properties reach its element, not only a hand-written style
+    $style = fn (string $class): string => implode(' ', array_map(
+        fn (DOMElement $element): string => $element->getAttribute('style'),
+        array_filter($classed, fn (DOMElement $element): bool => in_array($class, explode(' ', $element->getAttribute('class')), true)),
+    ));
+    expect($style('aeb-divider'))->toContain('border-top: 1px solid #d4d4d8')
+        ->and($style('aeb-text'))->toContain('color: #1f2937')
+        ->and($style('aeb-heading'))->toContain('font-family: Arial')
+        ->and($style('aeb-button-link'))->toContain('border: 12px solid #1d4ed8')
+        ->and($style('aeb-image'))->toContain('display: block')
+        ->and($style('aeb-surface'))->toContain('background-color: #ffffff');
 });
 
 it('writes each palette value inline, and keeps only media queries in the head', function (): void {
@@ -251,6 +263,25 @@ it('refuses a block the template does not allow, naming it', function (): void {
 
     new EmailCompiler()->compile($template, [['type' => 'email_text', 'text' => 'Hi'], ['type' => 'email_spacer']], EmailPalette::fromConfig(null));
 })->throws(InvalidArgumentException::class, "Block 1 is the set 'email_spacer', which the email template 'memo' does not allow.");
+
+it('refuses an address that is not an absolute web or mail address', function (array $block): void {
+    expect(fn (): string => new EmailCompiler()->compile(newsletterTemplate(), [$block], EmailPalette::fromConfig(null))->html)
+        ->toThrow(InvalidArgumentException::class, 'is not an absolute');
+})->with([
+    'a script link on a button' => [['type' => 'email_button', 'label' => 'Go', 'url' => 'javascript:alert(1)']],
+    'a script link in capitals' => [['type' => 'email_button', 'label' => 'Go', 'url' => 'JavaScript:alert(1)']],
+    'a script link behind a leading space' => [['type' => 'email_button', 'label' => 'Go', 'url' => ' javascript:alert(1)']],
+    'a relative link' => [['type' => 'email_button', 'label' => 'Go', 'url' => '/events']],
+    'no link' => [['type' => 'email_button', 'label' => 'Go']],
+    'a data image' => [['type' => 'email_image', 'url' => 'data:image/png;base64,AAAA', 'alt' => 'x']],
+    'a mail address as an image' => [['type' => 'email_image', 'url' => 'mailto:a@example.com', 'alt' => 'x']],
+]);
+
+it('keeps a web or mail address as given', function (string $url): void {
+    $html = new EmailCompiler()->compile(newsletterTemplate(), [['type' => 'email_button', 'label' => 'Go', 'url' => $url]], EmailPalette::fromConfig(null))->html;
+
+    expect($html)->toContain('href="'.e($url).'"');
+})->with(['https://example.com/a?b=1', 'HTTP://example.com/', 'mailto:events@example.com']);
 
 it('refuses a template whose layout view does not exist, naming it', function (): void {
     $template = new EmailTemplate('memo', 'Memo', 'aether-email-builder::email.layouts.missing', ['email_text'], 'default');
