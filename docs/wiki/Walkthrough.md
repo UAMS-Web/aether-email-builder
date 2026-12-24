@@ -1,17 +1,57 @@
-By the end of this page you will have <what the reader will have>. Replace this sentence with it, then the steps below.
+By the end of this page you will have a campaign built from email blocks, compiled with your site's header and footer, checked by the preflight rules and shown on its preview page. Nothing is sent: the add-on does not send yet.
 
-It assumes the add-on is installed (see [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation)) in <the setup the reader needs>.
+It assumes the add-on is installed (see [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation)) in a Statamic 6.43.2 or later site where you can sign in to the Control Panel as a super user.
 
-## 1. <An action>
+## 1. Create the campaigns collection
 
-<What to do, and what the reader sees afterward.>
+In the Control Panel, go to **Collections** and create a collection with the handle `campaigns`, or add a file at `content/collections/campaigns.yaml` holding `title: Campaigns`.
 
-## 2. <The next action>
+The collection needs no blueprint of its own: the add-on supplies one blueprint per email template, starting with **Newsletter**. A different handle works too if you set `campaign_collection` in the config.
 
-<What to do, and what the reader sees afterward.>
+**Note:** on a Statamic release before 6.45.0, opening the collection fails with `Undefined array key 0`. See [Troubleshooting](Troubleshooting.md#undefined-array-key-0-when-opening-the-campaigns-collection).
 
-**Note:** mark a caution as a bold *Note* or *Warning* paragraph.
+## 2. Give your site its brand values
+
+Publish the config (`php artisan vendor:publish --tag=aether-email-builder-config`) and fill in the `brand.default` entry: the logo address and its alternative text, the parent entity's name if there is one, and the postal address.
+
+```php
+// config/aether-email-builder.php
+'brand' => [
+    'default' => [
+        'logo_url' => 'https://example.com/email/logo.png',
+        'logo_alt' => 'Example Health logo',
+        'parent_name' => 'Example University',
+        'postal_address' => "100 Main Street\nSpringfield, AR 72000",
+    ],
+],
+```
+
+Every campaign's header and footer come from these values, never from the campaign. Without a postal address, every campaign compiles with the address left out, and the preflight check blocks it.
+
+## 3. Write a campaign
+
+Open the **Campaigns** collection and create an entry. When the collection has more than one template, Statamic asks for a blueprint: pick **Newsletter**. Fill in:
+
+- **Title**: a name for the campaign in the Control Panel.
+- **Subject** and **Preheader**: what the inbox shows. The preheader is the short line after the subject.
+- **Content**: add blocks with the field's set picker. Newsletter offers a heading, text, a button, an image, a divider and a spacer.
+
+The text block takes bold, italic, links and lists. An image block needs an image address and its alternative text, and a button needs a label and an address; the entry will not save without them. A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other stops the campaign compiling, which the preview reports as a blocker.
+
+Save the entry.
+
+## 4. Preview and check it
+
+Open the entry's actions menu and choose **Preview email**. The preview page shows:
+
+- **Preflight**: every blocker and warning, each with its rule and the authority it enforces. A blocker would stop the campaign being sent.
+- **Email**: the subject and the compiled email, with your logo in the header and your address and an unsubscribe link in the footer.
+- **Plain text**: the plain-text part, made from the same blocks.
+
+Fix what the preflight lists, save, and preview again. The preview always shows the campaign as last saved.
 
 ## Go further
 
-- [Task guide](Task-guide.md): <what it adds>.
+- [Reference](Reference.md): the palette, preflight limits, extra templates and the other settings.
+- [README: Preflight](https://github.com/UAMS-Web/aether-email-builder#preflight): the rules, and how a host adds its own.
+- [Dispatchers](Dispatchers.md): how a checked campaign will be handed to a sending service.
