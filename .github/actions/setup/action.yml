@@ -20,8 +20,8 @@ runs:
         php-version: ${{ inputs.php-version }}
         coverage: ${{ inputs.coverage }}
         # Composer checks the lock against the installed extensions. league/flysystem-local needs
-        # ext-fileinfo, and phpoffice/phpspreadsheet and phpoffice/wmf (through the page builder)
-        # need ext-gd; the Windows runner image of setup-php enables neither by default.
+        # ext-fileinfo, and the spreadsheet packages the page builder pulls in need ext-gd; the
+        # Windows runner image of setup-php enables neither by default.
         extensions: fileinfo, gd
         tools: composer:v2
 
