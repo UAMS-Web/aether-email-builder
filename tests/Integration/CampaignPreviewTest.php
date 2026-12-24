@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Gate;
 use Statamic\Auth\File\User as UserObject;
+use Statamic\Auth\PermissionCache;
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
@@ -77,6 +77,20 @@ function previewUser(string $id, bool $super = false): UserObject
     if ($super) {
         $user->makeSuper();
     }
+
+    return $user;
+}
+
+/**
+ * A user who is not a super user and holds only the given permissions.
+ *
+ * @param  string  $id  The user's id.
+ * @param  list<string>  $permissions  The permissions, as a role would grant them.
+ */
+function previewUserWith(string $id, array $permissions): UserObject
+{
+    $user = previewUser($id);
+    app(PermissionCache::class)->put($id, collect($permissions));
 
     return $user;
 }
@@ -210,11 +224,16 @@ it('finds no campaign of an unknown id or in another collection', function (stri
     $this->get(previewUrl(previewEntry(previewData(), 'pages'), $suffix))->assertNotFound();
 })->with(['the page' => [''], 'the email' => ['/email']]);
 
-it('refuses a user who may not view the campaign', function (string $suffix): void {
-    Gate::before(fn (mixed $user, string $ability): ?bool => $ability === 'access cp' ? true : null);
-    $this->actingAs(previewUser('aeb-viewer'));
+it('refuses a Control Panel user who may not view the campaign', function (string $suffix): void {
+    $this->actingAs(previewUserWith('aeb-viewer', ['access cp', 'view pages entries']));
 
     $this->get(previewUrl(previewEntry(previewData()), $suffix))->assertForbidden();
+})->with(['the page' => [''], 'the email' => ['/email']]);
+
+it('shows the campaign to an editor who may view the collection, without being a super user', function (string $suffix): void {
+    $this->actingAs(previewUserWith('aeb-editor', ['access cp', 'view campaigns entries']));
+
+    $this->get(previewUrl(previewEntry(previewData()), $suffix))->assertOk();
 })->with(['the page' => [''], 'the email' => ['/email']]);
 
 it('offers the preview action on one campaign, to a user who may view it, and opens its page', function (): void {
@@ -227,7 +246,9 @@ it('offers the preview action on one campaign, to a user who may view it, and op
         ->and($action->visibleTo('not an entry'))->toBeFalse()
         ->and($action->visibleToBulk(collect([$entry])))->toBeFalse()
         ->and($action->authorize($super, $entry))->toBeTrue()
-        ->and($action->authorize(previewUser('aeb-viewer'), $entry))->toBeFalse()
+        ->and($action->authorize(previewUserWith('aeb-editor', ['access cp', 'view campaigns entries']), $entry))->toBeTrue()
+        ->and($action->authorize(previewUserWith('aeb-viewer', ['access cp', 'view pages entries']), $entry))->toBeFalse()
+        ->and($action->triggersFullPageRefresh())->toBeTrue()
         ->and($action->redirect(collect([$entry]), []))->toBe(previewUrl($entry))
         ->and($action->toArray()['confirm'])->toBeFalse();
 });

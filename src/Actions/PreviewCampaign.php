@@ -31,7 +31,7 @@ final class PreviewCampaign extends Action
      *
      * @var string
      */
-    public $icon = 'eye';
+    protected $icon = 'eye';
 
     /**
      * The action's name in the Control Panel.
@@ -76,6 +76,15 @@ final class PreviewCampaign extends Action
     public function authorize($user, $item): bool
     {
         return $user instanceof User && $item instanceof Entry && $user->can('view', $item);
+    }
+
+    /**
+     * Load the preview page in full, as it is a Blade page and not an Inertia one, so it is built once.
+     */
+    #[\Override]
+    public function triggersFullPageRefresh(): bool
+    {
+        return true;
     }
 
     /**

@@ -14,12 +14,12 @@
     <section style="margin: 0 0 32px 0;">
         <h2 style="font-size: 1.125rem; font-weight: 600; margin: 0 0 8px 0;">{{ __('Preflight') }}</h2>
         @if ($result->passes())
-            <p class="summary">Nothing blocks this campaign from being sent.@if ($result->warnings() !== []) Read the warnings below before sending.@endif</p>
+            <p class="summary">{{ __('Nothing blocks this campaign from being sent.') }}@if ($result->warnings() !== []) {{ __('Read the warnings below before sending.') }}@endif</p>
         @else
-            <p class="summary">This campaign cannot be sent until the {{ count($result->blockers()) === 1 ? 'blocker' : count($result->blockers()).' blockers' }} below {{ count($result->blockers()) === 1 ? 'is' : 'are' }} fixed.</p>
+            <p class="summary">{{ trans_choice('This campaign cannot be sent until the blocker below is fixed.|This campaign cannot be sent until the :count blockers below are fixed.', count($result->blockers())) }}</p>
         @endif
 
-        @foreach (['Blockers' => $result->blockers(), 'Warnings' => $result->warnings()] as $heading => $findings)
+        @foreach ([__('Blockers') => $result->blockers(), __('Warnings') => $result->warnings()] as $heading => $findings)
             @if ($findings !== [])
                 <h3 style="font-size: 1rem; font-weight: 600; margin: 16px 0 8px 0;">{{ $heading }}</h3>
                 <ul style="list-style: none; margin: 0; padding: 0;">
