@@ -10,6 +10,11 @@ use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Token;
 use Statamic\Tokens\Handlers\LivePreview as LivePreviewHandler;
+use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
+use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
  * A campaign's live preview targets show its email, its text part and its preflight result, and only to a live preview token of a campaign.
@@ -130,7 +135,7 @@ it('shows the email and its text part as the editor holds them, unsaved values i
     $email = $this->get("/!/aether-email-builder/preview/email?token={$token}");
     $text = $this->get("/!/aether-email-builder/preview/text?token={$token}");
 
-    $email->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->assertHeader('Cache-Control', 'no-store, private');
+    $email->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer');
     expect($email->headers->get('Content-Security-Policy'))->toContain("default-src 'none'")
         ->and($email->getContent())->toContain('<title>Unsaved subject</title>')
         ->and($email->getContent())->toContain('Unsaved paragraph')
@@ -150,8 +155,24 @@ it('shows the preflight result with each finding, its rule and its authority, es
     expect($page->getContent())->toContain('cannot be sent until the 2 blockers below are fixed')
         ->and($page->getContent())->toContain('The sending site has no postal address for the footer.')
         ->and($page->getContent())->toContain('<code>generic.postal_address</code>: CAN-SPAM Act, 15 U.S.C. 7704(a)(5)(A)(iii)')
-        ->and($page->getContent())->toContain('The subject starts with &#039;RE:&#039;')
-        ->and($page->getContent())->not->toContain('<b>news</b>');
+        ->and($page->getContent())->toContain('The subject starts with &#039;RE:&#039;');
+});
+
+it('escapes every part of a finding on the preflight page', function (): void {
+    app(PreflightRules::class)->add(new class implements PreflightRule
+    {
+        public function check(PreflightCampaign $campaign): array
+        {
+            return [Finding::warning('<i>rule</i>', '<i>message</i>', '<i>authority</i>')];
+        }
+    });
+    $token = previewToken(previewEntry(previewData()))->token();
+
+    $page = (string) $this->get("/!/aether-email-builder/preview/preflight?token={$token}")->getContent();
+
+    expect($page)->toContain('<code>&lt;i&gt;rule&lt;/i&gt;</code>: &lt;i&gt;authority&lt;/i&gt;')
+        ->and($page)->toContain('<p class="message">&lt;i&gt;message&lt;/i&gt;</p>')
+        ->and($page)->not->toContain('<i>');
 });
 
 it('shows a campaign that passes, with its warnings', function (): void {
@@ -193,6 +214,17 @@ it('shows nothing without a live preview token of a campaign', function (Closure
     }],
     'a live preview of an entry in another collection' => [fn (): string => '?token='.previewToken(previewEntry(['title' => 'About'], 'pages'))->token()],
 ]);
+
+it('leaves out an empty action route prefix rather than writing a protocol-relative address', function (): void {
+    config(['statamic.routes.action' => '']);
+    new ServiceProvider(app())->bootAddon();
+    $targets = previewEntry(previewData())->previewTargets();
+    if (! $targets instanceof Illuminate\Support\Collection) {
+        throw new RuntimeException('The entry has no preview targets.');
+    }
+
+    expect($targets->pluck('url', 'label')->get('Email'))->toBe('/aether-email-builder/preview/email');
+});
 
 it('serves only the three parts', function (): void {
     $token = previewToken(previewEntry(previewData()))->token();

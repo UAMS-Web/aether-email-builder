@@ -23,9 +23,9 @@ use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
  * Serve a campaign's live preview targets: its compiled email, its plain-text part, and its preflight result.
  *
  * Each answers only a live preview token the Control Panel made for a campaign,
- * and uses the entry as the editor holds it, unsaved changes included. Without
- * such a token there is nothing to show, so nobody outside the Control Panel can
- * read a campaign through these routes.
+ * and uses the entry as the editor holds it, unsaved changes included. The token
+ * is a bearer token, valid for an hour after the editor's last change, as for
+ * Statamic's own live preview: without one there is nothing to show.
  */
 final class CampaignPreviewController
 {
@@ -103,7 +103,7 @@ final class CampaignPreviewController
     }
 
     /**
-     * A preview response that may not run scripts or be cached.
+     * A preview response that may not run scripts or be cached, and that sends no referrer, so the token in its address goes nowhere.
      *
      * @param  string  $body  The response body.
      * @param  string  $type  The media type, without its character set.
@@ -115,6 +115,7 @@ final class CampaignPreviewController
             'Content-Security-Policy' => self::POLICY,
             'Cache-Control' => 'no-store, private',
             'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
         ]);
     }
 }

@@ -140,7 +140,9 @@ class ServiceProvider extends AddonServiceProvider
 
         // Offer the email, its text part and its preflight result beside the entry in live preview
         $action = config('statamic.routes.action', '!');
-        $prefix = '/'.trim(is_string($action) ? $action : '!', '/').'/aether-email-builder/preview/';
+        $action = trim(is_string($action) ? $action : '!', '/');
+
+        $prefix = ($action === '' ? '' : '/'.$action).'/aether-email-builder/preview/';
         Collection::addPreviewTargets(self::campaignCollection(), [
             ['label' => 'Email', 'format' => $prefix.'email', 'refresh' => true],
             ['label' => 'Plain text', 'format' => $prefix.'text', 'refresh' => true],
