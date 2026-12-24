@@ -127,3 +127,14 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Reading the UAMS globals directly: it ties a public add-on to one host's blueprints. Brand fields on the campaign blueprint: any field an editor can fill is a field that can override the lockup or blank the address. Storing the compiled HTML on the entry: a stored-HTML field is a raw-HTML block by another name (#17).
 
 **Companion.** The host's resolver for the UAMS sites is host work, with its preflight pack (UAMS-Web/uams-statamic#2341).
+
+## 2026-12-24: Preflight rules are packs the host adds to (#12, #17)
+
+**Decision.** `CampaignPreflight` checks a campaign against the rules on the `PreflightRules` singleton and returns blockers and warnings, each naming its rule and citing its authority. A rule implements `PreflightRule`; a set of them implements `RulePack`. The add-on adds its generic pack (postal address, unsubscribe link, alt text, subject and preheader hygiene, heading order, image-to-text ratio), with limits from the `preflight` config; a host adds its own from its provider's `boot()`. A campaign that cannot be read or compiled is a blocker, not an exception, so the editor sees it with the other findings.
+
+**Why.** #12 chose rule packs: rules such as list provenance are logic rather than values, and one organization's policy does not belong in a public add-on. Turning a compile failure into a blocker keeps one place, the preflight result, where an editor learns why a campaign cannot be sent.
+
+**Rejected.** Configuration-only rules and institution-specific rules in the add-on, both per #12. Rules for contrast, body text size and tap target: the palette and the layout already guarantee them, so a rule could never fire.
+
+**Companion.** The host's pack for the UAMS sites, UAMS-Web/uams-statamic#2341.
+

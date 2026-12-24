@@ -52,6 +52,18 @@ final readonly class CampaignCompiler
      */
     public function compile(Entry $entry): CompiledCampaign
     {
+        return $this->compileSource($this->read($entry));
+    }
+
+    /**
+     * Read what a campaign entry is compiled from.
+     *
+     * @param  Entry  $entry  The campaign.
+     *
+     * @throws InvalidArgumentException When the entry's blueprint is not a registered template, it has no site, or its content is not a list of blocks.
+     */
+    public function read(Entry $entry): CampaignSource
+    {
         // Find the template the campaign was written on
         $blueprint = $entry->blueprint();
         $handle = $blueprint instanceof Blueprint ? $blueprint->handle() : null;
@@ -70,13 +82,12 @@ final readonly class CampaignCompiler
             throw new InvalidArgumentException('The campaign has no site to send from.');
         }
 
-        // Compile its content for its site
         // Read each value as a localization inherits it from its origin
         $text = fn (string $key): string => is_scalar($value = $entry->value($key)) ? trim((string) $value) : '';
         $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
         $lang = $site->lang();
 
-        return $this->compileBlocks(
+        return new CampaignSource(
             $template,
             self::blocks($content instanceof Value ? $content->value() : $content),
             $this->brands->resolve($site, $template),
@@ -100,16 +111,36 @@ final readonly class CampaignCompiler
      */
     public function compileBlocks(EmailTemplate $template, array $blocks, BrandValues $brand, string $subject, string $preheader = '', string $lang = 'en'): CompiledCampaign
     {
-        $rows = $this->compiler->header($brand, $this->palette)
-            .$this->compiler->rows($template, $blocks, $this->palette)
-            .$this->compiler->footer($brand, $this->unsubscribe, $this->palette);
+        return $this->compileSource(new CampaignSource($template, $blocks, $brand, $subject, $preheader, $lang));
+    }
+
+    /**
+     * Compile what a campaign is compiled from into its HTML and plain-text parts.
+     *
+     * @param  CampaignSource  $source  The campaign's template, blocks, brand values and text.
+     *
+     * @throws InvalidArgumentException When a block cannot be compiled.
+     */
+    public function compileSource(CampaignSource $source): CompiledCampaign
+    {
+        $rows = $this->compiler->header($source->brand, $this->palette)
+            .$this->compiler->rows($source->template, $source->blocks, $this->palette)
+            .$this->compiler->footer($source->brand, $this->unsubscribe, $this->palette);
 
         return new CompiledCampaign(
-            $subject,
-            $preheader,
-            $this->compiler->document($template, $rows, $this->palette, $preheader, $subject, $lang),
-            PlainText::of($blocks, $brand, $this->unsubscribe),
+            $source->subject,
+            $source->preheader,
+            $this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang),
+            PlainText::of($source->blocks, $source->brand, $this->unsubscribe),
         );
+    }
+
+    /**
+     * The unsubscribe link placeholder the footer carries.
+     */
+    public function unsubscribePlaceholder(): string
+    {
+        return $this->unsubscribe;
     }
 
     /**

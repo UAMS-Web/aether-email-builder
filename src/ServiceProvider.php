@@ -14,6 +14,9 @@ use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
+use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
+use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
@@ -84,6 +87,15 @@ class ServiceProvider extends AddonServiceProvider
             $app->make(BrandResolver::class),
             EmailPalette::fromConfig(config('aether-email-builder.palette')),
             self::unsubscribePlaceholder(),
+        ));
+
+        // Check campaigns against the add-on's generic rules, and any pack the host adds in its own boot()
+        $this->app->singleton(PreflightRules::class, fn (): PreflightRules => (new PreflightRules)->add(
+            GenericRules::fromConfig(config('aether-email-builder.preflight'), self::unsubscribePlaceholder()),
+        ));
+        $this->app->bind(CampaignPreflight::class, fn (Application $app): CampaignPreflight => new CampaignPreflight(
+            $app->make(CampaignCompiler::class),
+            $app->make(PreflightRules::class),
         ));
 
         // Fill the set registry now, so a template registered from any provider's boot() can be
