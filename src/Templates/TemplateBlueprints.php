@@ -24,6 +24,15 @@ final class TemplateBlueprints
     public const string CONTENT_FIELD = 'email_builder';
 
     /**
+     * The formatting the content field's rich text offers: no headings, images, tables or code,
+     * which the email sets or nothing at all cover, so every image in a campaign is a set with
+     * alternative text.
+     *
+     * @var list<string>
+     */
+    public const array TEXT_BUTTONS = ['bold', 'italic', 'anchor', 'unorderedlist', 'orderedlist', 'removeformat'];
+
+    /**
      * The first line of every blueprint file the add-on writes, which marks it as the add-on's to replace or remove.
      */
     public const string MARKER = '# Written by aether-email-builder from its template registry. Changes here are overwritten.';
@@ -46,10 +55,13 @@ final class TemplateBlueprints
                     'sections' => [[
                         'fields' => [
                             ['handle' => 'title', 'field' => ['type' => 'text', 'display' => 'Title', 'validate' => ['required']]],
+                            ['handle' => 'subject', 'field' => ['type' => 'text', 'display' => 'Subject', 'instructions' => 'The subject line recipients see.', 'validate' => ['required']]],
+                            ['handle' => 'preheader', 'field' => ['type' => 'text', 'display' => 'Preheader', 'instructions' => 'The preview text a mail client shows after the subject.']],
                             ['handle' => self::CONTENT_FIELD, 'field' => [
                                 'type' => 'aether_email_content',
                                 'display' => 'Content',
                                 'allowed_sets' => $template->sets,
+                                'buttons' => self::TEXT_BUTTONS,
                             ]],
                         ],
                     ]],

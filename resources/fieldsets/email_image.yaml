@@ -14,3 +14,6 @@ fields:
     field:
       type: text
       display: 'Alternative text'
+      instructions: 'What the image shows, for readers who cannot see it.'
+      validate:
+        - required

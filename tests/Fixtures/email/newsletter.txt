@@ -1,0 +1,26 @@
+Example Health
+Example University
+
+Welcome to the spring issue (https://example.com/spring).
+
+Clinic hours
+
+Open weekdays.
+
+Closed on holidays.
+
+See the hours: https://example.com/hours
+
+[The clinic entrance]
+
+----------
+
+----------
+
+Example Health does not discriminate on the basis of race, color, national origin, age, disability or sex.
+
+Example Health
+100 Main Street
+Springfield, AR 72000
+
+Unsubscribe: [unsubscribe]

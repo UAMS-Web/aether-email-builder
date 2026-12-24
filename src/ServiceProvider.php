@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
+use Illuminate\Contracts\Foundation\Application;
 use InvalidArgumentException;
 use Statamic\Facades\Blueprint;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
+use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
+use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
@@ -69,6 +75,17 @@ class ServiceProvider extends AddonServiceProvider
         $this->app->singleton(EmailSets::class);
         $this->app->singleton(EmailTemplateRegistry::class);
 
+        // Read brand values from the config unless the host binds its own resolver, and compile
+        // campaigns with the configured palette and unsubscribe placeholder
+        $this->app->bindIf(BrandResolver::class, fn (): BrandResolver => new ConfigBrandResolver(config('aether-email-builder.brand')));
+        $this->app->bind(CampaignCompiler::class, fn (Application $app): CampaignCompiler => new CampaignCompiler(
+            $app->make(EmailCompiler::class),
+            $app->make(EmailTemplateRegistry::class),
+            $app->make(BrandResolver::class),
+            EmailPalette::fromConfig(config('aether-email-builder.palette')),
+            self::unsubscribePlaceholder(),
+        ));
+
         // Fill the set registry now, so a template registered from any provider's boot() can be
         // checked against it. The site's own config file is loaded by now; the add-on's default
         // for the list, merged later, is empty.
@@ -113,6 +130,21 @@ class ServiceProvider extends AddonServiceProvider
                 TemplateBlueprints::write($directory, $templates->all());
             }
         });
+    }
+
+    /**
+     * The unsubscribe link placeholder the sending service fills in, from the `unsubscribe_placeholder` config.
+     *
+     * @throws InvalidArgumentException When the config value is not text.
+     */
+    public static function unsubscribePlaceholder(): string
+    {
+        $placeholder = config('aether-email-builder.unsubscribe_placeholder', '[unsubscribe]');
+        if (! is_string($placeholder) || trim($placeholder) === '') {
+            throw new InvalidArgumentException('The `aether-email-builder.unsubscribe_placeholder` config must be the text the sending service replaces with the unsubscribe link.');
+        }
+
+        return trim($placeholder);
     }
 
     /**

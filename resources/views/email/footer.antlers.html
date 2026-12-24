@@ -1,0 +1,12 @@
+{{# The footer no campaign field can change: the site's notices, its name and postal address, and the unsubscribe link. The values arrive as escaped HTML. #}}
+<tr>
+<td class="aeb-cell aeb-footer" style="padding-bottom: 24px; padding-top: 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td class="aeb-divider" style="font-size: 1px; line-height: 1px;">&nbsp;</td>
+</tr>
+</table>
+{{ notices }}<p class="aeb-footer-text aeb-sender" style="margin-top: 16px;">{{ sender }}</p>
+<p class="aeb-footer-text" style="margin-bottom: 0;"><a href="{{ unsubscribe }}" target="_blank">Unsubscribe</a> from these emails.</p>
+</td>
+</tr>

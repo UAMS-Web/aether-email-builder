@@ -1,0 +1,303 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Validation\ValidationException;
+use Statamic\Entries\Entry as EntryObject;
+use Statamic\Facades\Blink;
+use Statamic\Facades\Collection;
+use Statamic\Facades\Entry;
+use Statamic\Fields\Blueprint;
+use Statamic\Fields\Field;
+use Statamic\Fields\Fields;
+use Statamic\Fields\Validator;
+use Statamic\Fields\Value;
+use Statamic\Fields\Values;
+use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
+use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
+use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
+
+/**
+ * A campaign compiles to an HTML part and a plain-text part, with the header and footer from the sending site.
+ *
+ * The golden files under tests/Fixtures/email are the compiled output, byte for
+ * byte. After a deliberate change to the output, write them again with
+ * `AEB_WRITE_GOLDEN=1 vendor/bin/pest tests/Integration/CampaignCompilerTest.php`
+ * and review the diff before committing it.
+ *
+ * @command  vendor/bin/pest tests/Integration/CampaignCompilerTest.php
+ */
+
+/**
+ * The brand values of a site that is part of a parent entity.
+ */
+function campaignBrand(): BrandValues
+{
+    return new BrandValues(
+        siteName: 'Example Health',
+        logoUrl: 'https://example.com/logo.png',
+        logoAlt: 'Example Health logo',
+        parentName: 'Example University',
+        postalAddress: ['100 Main Street', 'Springfield, AR 72000'],
+        postalAddressSource: 'the brand config',
+        notices: ['Example Health does not discriminate on the basis of race, color, national origin, age, disability or sex.'],
+    );
+}
+
+/**
+ * The newsletter template.
+ */
+function campaignTemplate(): EmailTemplate
+{
+    $template = app(EmailTemplateRegistry::class)->find('newsletter');
+    if (! $template instanceof EmailTemplate) {
+        throw new RuntimeException('The newsletter template is not registered.');
+    }
+
+    return $template;
+}
+
+/**
+ * A campaign entry on the newsletter blueprint, built in memory and never saved.
+ *
+ * The collection is put where Statamic looks a collection up first, so nothing is
+ * written to the content directory the parallel workers share.
+ *
+ * @param  array<string, mixed>  $data  The entry's data.
+ */
+function campaignEntry(array $data): EntryObject
+{
+    $collection = Collection::make('campaigns');
+    Blink::put('collection-campaigns', $collection);
+
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->collection($collection);
+    $entry->blueprint('newsletter');
+    $entry->data($data);
+
+    return $entry;
+}
+
+/**
+ * The blocks of a campaign entry's content.
+ *
+ * @param  EntryObject  $entry  The campaign.
+ * @return list<array<string, mixed>>
+ */
+function campaignBlocks(EntryObject $entry): array
+{
+    $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
+
+    return CampaignCompiler::blocks($content instanceof Value ? $content->value() : null);
+}
+
+/**
+ * An entry's data as an array.
+ *
+ * @param  EntryObject  $entry  The entry.
+ * @return array<mixed>
+ */
+function campaignData(EntryObject $entry): array
+{
+    $data = $entry->data();
+
+    return $data instanceof Illuminate\Support\Collection ? $data->all() : [];
+}
+
+/**
+ * The editor's saved content: a paragraph with a link, then one of each set.
+ *
+ * @return list<array<string, mixed>>
+ */
+function campaignContent(): array
+{
+    $set = fn (string $id, array $values): array => ['type' => 'set', 'attrs' => ['id' => $id, 'values' => $values]];
+
+    return [
+        ['type' => 'paragraph', 'content' => [
+            ['type' => 'text', 'text' => 'Welcome to the '],
+            ['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://example.com/spring']]], 'text' => 'spring issue'],
+            ['type' => 'text', 'text' => '.'],
+        ]],
+        $set('heading', ['type' => 'email_heading', 'text' => 'Clinic hours', 'level' => 'h2']),
+        $set('text', ['type' => 'email_text', 'text' => "Open weekdays.\n\nClosed on holidays."]),
+        $set('button', ['type' => 'email_button', 'label' => 'See the hours', 'url' => 'https://example.com/hours']),
+        $set('image', ['type' => 'email_image', 'url' => 'https://example.com/clinic.png', 'alt' => 'The clinic entrance']),
+        $set('divider', ['type' => 'email_divider']),
+        $set('spacer', ['type' => 'email_spacer', 'height' => 24]),
+    ];
+}
+
+/**
+ * Compare compiled output with a golden file, or write the file when AEB_WRITE_GOLDEN is set.
+ *
+ * @param  string  $file  The golden file's name.
+ * @param  string  $output  The compiled output.
+ */
+function expectCampaignGolden(string $file, string $output): void
+{
+    $path = __DIR__.'/../Fixtures/email/'.$file;
+    if (getenv('AEB_WRITE_GOLDEN') !== false) {
+        file_put_contents($path, $output);
+    }
+
+    $golden = file_get_contents($path);
+    if ($golden === false) {
+        throw new RuntimeException("The golden file {$file} cannot be read.");
+    }
+
+    // Compare with line endings made alike, so a checkout's line endings do not matter
+    expect(str_replace("\r\n", "\n", $output))->toBe(str_replace("\r\n", "\n", $golden));
+}
+
+it('compiles the newsletter template to its golden HTML and text', function (): void {
+    $compiler = app(CampaignCompiler::class);
+    $blocks = campaignBlocks(campaignEntry(['email_builder' => campaignContent()]));
+    $campaign = $compiler->compileBlocks(campaignTemplate(), $blocks, campaignBrand(), 'Spring news', 'Clinic hours and more');
+
+    expectCampaignGolden('newsletter.html', $campaign->html->html);
+    expectCampaignGolden('newsletter.txt', $campaign->text);
+});
+
+it('compiles a campaign entry from its subject, preheader and content, storing nothing on it', function (): void {
+    config(['aether-email-builder.brand.default' => ['postal_address' => ['100 Main Street']]]);
+    $entry = campaignEntry(['title' => 'Spring', 'subject' => 'Spring news', 'preheader' => 'Clinic hours', 'email_builder' => campaignContent()]);
+    $before = campaignData($entry);
+
+    $campaign = app(CampaignCompiler::class)->compile($entry);
+
+    expect($campaign->subject)->toBe('Spring news')
+        ->and($campaign->preheader)->toBe('Clinic hours')
+        ->and($campaign->html->html)->toContain('<title>Spring news</title>')
+        ->and($campaign->html->html)->toContain('Clinic hours</h2>')
+        ->and($campaign->html->html)->toContain('<a href="https://example.com/spring"')
+        ->and($campaign->text)->toContain("Clinic hours\n\nOpen weekdays.\n\nClosed on holidays.")
+        ->and($campaign->text)->toContain('spring issue (https://example.com/spring)')
+        ->and(campaignData($entry))->toBe($before)
+        ->and($before)->toHaveKeys(['title', 'subject', 'preheader', 'email_builder'])
+        ->and($entry->id())->toBeNull();
+});
+
+it('falls back to the title for a campaign with no subject', function (): void {
+    $campaign = app(CampaignCompiler::class)->compile(campaignEntry(['title' => 'Spring', 'email_builder' => campaignContent()]));
+
+    expect($campaign->subject)->toBe('Spring');
+});
+
+it('takes the header and footer from the site, whatever the campaign holds', function (): void {
+    config(['aether-email-builder.brand.default' => ['logo_url' => 'https://example.com/logo.png', 'parent_name' => 'Example University', 'postal_address' => '100 Main Street']]);
+    $tried = campaignEntry(['subject' => 'News', 'email_builder' => campaignContent(), 'site_name' => 'Other', 'logo_url' => 'https://evil.example/logo.png', 'postal_address' => '', 'parent_name' => '', 'unsubscribe' => '', 'footer' => '']);
+
+    $plain = app(CampaignCompiler::class)->compile(campaignEntry(['subject' => 'News', 'email_builder' => campaignContent()]))->html->html;
+    $tried = app(CampaignCompiler::class)->compile($tried)->html->html;
+
+    expect($tried)->toBe($plain)
+        ->and($plain)->toContain('<img class="aeb-logo" src="https://example.com/logo.png" alt="Laravel"')
+        ->and($plain)->toContain('<p class="aeb-site-name"')
+        ->and($plain)->toContain('>Example University</p>')
+        ->and($plain)->toContain('Laravel<br>100 Main Street</p>')
+        ->and($plain)->toContain('<a href="[unsubscribe]"');
+});
+
+it('shows a parent entity by its lockup when it has one', function (): void {
+    $brand = new BrandValues('Example Health', parentName: 'Example University', parentLogoUrl: 'https://example.com/parent.png');
+    $html = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], $brand, 'News')->html->html;
+
+    expect($html)->toContain('<img class="aeb-logo" src="https://example.com/parent.png" alt="Example University"')
+        ->and($html)->not->toContain('class="aeb-logo" src="" ');
+});
+
+it('leaves the address out of a site that has none, keeping the sender and the unsubscribe link', function (): void {
+    $campaign = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], new BrandValues('Example Health'), 'News');
+
+    expect($campaign->html->html)->toContain('margin-top: 16px;">Example Health</p>')
+        ->and($campaign->html->html)->toContain('<a href="[unsubscribe]"')
+        ->and($campaign->text)->toEndWith("Example Health\n\nUnsubscribe: [unsubscribe]\n");
+});
+
+it('writes the configured unsubscribe placeholder in both parts', function (): void {
+    config(['aether-email-builder.unsubscribe_placeholder' => '{{unsubscribe_url}}']);
+    $campaign = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], campaignBrand(), 'News');
+
+    expect($campaign->html->html)->toContain('<a href="{{unsubscribe_url}}"')
+        ->and($campaign->text)->toContain('Unsubscribe: {{unsubscribe_url}}');
+});
+
+it('refuses a blank unsubscribe placeholder', function (mixed $placeholder): void {
+    config(['aether-email-builder.unsubscribe_placeholder' => $placeholder]);
+
+    app(CampaignCompiler::class);
+})->with([' ', 7])->throws(InvalidArgumentException::class, 'unsubscribe_placeholder');
+
+it('escapes the brand values', function (): void {
+    $brand = new BrandValues('A & <b>', parentName: '<i>', postalAddress: ['<script>x</script>'], notices: ['"quoted" & <u>']);
+    $html = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], $brand, 'News')->html->html;
+
+    expect($html)->not->toContain('<b>')
+        ->and($html)->not->toContain('<i>')
+        ->and($html)->not->toContain('<u>')
+        ->and($html)->not->toContain('<script>')
+        ->and($html)->toContain('A &amp; &lt;b&gt;');
+});
+
+it('refuses a logo address that is not a web address', function (): void {
+    app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], new BrandValues('Example', logoUrl: 'javascript:alert(1)'), 'News');
+})->throws(InvalidArgumentException::class, 'is not an absolute http, https address');
+
+it('refuses an image with no alternative text', function (string $alt): void {
+    app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => $alt]], campaignBrand(), 'News');
+})->with(['', '   '])->throws(InvalidArgumentException::class, 'Block 0, an image, has no alternative text.');
+
+it('refuses an entry whose blueprint is not a registered template', function (): void {
+    $collection = Collection::make('pages');
+    Blink::put('collection-pages', $collection);
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->collection($collection);
+    $entry->data(['title' => 'About']);
+
+    app(CampaignCompiler::class)->compile($entry);
+})->throws(InvalidArgumentException::class, "The unsaved campaign uses the blueprint 'page', which is not a registered email template.");
+
+it('reads the content field into blocks, refusing a chunk that is not one', function (): void {
+    expect(CampaignCompiler::blocks(null))->toBe([])
+        ->and(CampaignCompiler::blocks([['type' => 'text', 'text' => '<p>Hi</p>'], new Values(['type' => 'email_divider'])]))
+        ->toBe([['type' => 'text', 'text' => '<p>Hi</p>'], ['type' => 'email_divider']])
+        ->and(fn (): array => CampaignCompiler::blocks(['loose text']))->toThrow(InvalidArgumentException::class, 'Block 0 of the campaign content is not a block.')
+        ->and(fn (): array => CampaignCompiler::blocks('text'))->toThrow(InvalidArgumentException::class, 'is not a list of blocks');
+});
+
+it('refuses to save an image without alternative text', function (): void {
+    $blueprint = new Blueprint;
+    $blueprint->setHandle('newsletter');
+    $blueprint->setContents(TemplateBlueprints::contents(campaignTemplate(), 1));
+
+    $image = ['type' => 'set', 'attrs' => ['id' => 'image', 'values' => ['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => '']]];
+
+    $filled = $blueprint->fields()->addValues(['title' => 'Spring', 'subject' => 'News', TemplateBlueprints::CONTENT_FIELD => [$image]]);
+    $validator = $filled instanceof Fields ? $filled->validator() : null;
+    if (! $validator instanceof Validator) {
+        throw new RuntimeException('The blueprint gave no validator.');
+    }
+
+    expect(fn () => $validator->validate())->toThrow(ValidationException::class, 'The Alternative text field is required.');
+});
+
+it('offers rich text without headings, images, tables or code', function (): void {
+    $blueprint = new Blueprint;
+    $blueprint->setHandle('newsletter');
+    $blueprint->setContents(TemplateBlueprints::contents(campaignTemplate(), 1));
+
+    $field = $blueprint->field(TemplateBlueprints::CONTENT_FIELD);
+
+    expect($field instanceof Field ? $field->get('buttons') : null)->toBe(['bold', 'italic', 'anchor', 'unorderedlist', 'orderedlist', 'removeformat']);
+});
