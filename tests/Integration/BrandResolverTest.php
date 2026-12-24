@@ -84,6 +84,10 @@ it('picks the notices of the template profile', function (): void {
         ->and(resolveBrand($config, 'internal')->notices)->toBe([]);
 });
 
+it('refuses a parent lockup with no parent name', function (): void {
+    resolveBrand(['default' => ['parent_logo_url' => 'https://example.com/parent.png']]);
+})->throws(InvalidArgumentException::class, "A parent entity's lockup needs the parent entity's name");
+
 it('refuses a brand config not shaped as documented', function (mixed $config, string $message): void {
     expect(fn (): BrandValues => resolveBrand($config))->toThrow(InvalidArgumentException::class, $message);
 })->with([

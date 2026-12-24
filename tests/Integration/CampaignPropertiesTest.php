@@ -48,10 +48,15 @@ function propertyBlocks(Randomizer $random): array
             0 => ['type' => 'email_heading', 'text' => propertyText($random), 'level' => ['h1', 'h2', 'h3', 'h9'][$random->getInt(0, 3)]],
             1 => ['type' => 'email_text', 'text' => propertyText($random)],
             2 => ['type' => 'email_button', 'label' => propertyText($random), 'url' => 'https://example.com/'.$random->getInt(0, 99)],
-            3 => ['type' => 'email_image', 'url' => 'https://example.com/'.$random->getInt(0, 99).'.png', 'alt' => 'Image '.propertyText($random)],
+            3 => ['type' => 'email_image', 'url' => 'https://example.com/'.$random->getInt(0, 99).'.png', 'alt' => $random->getInt(0, 9) === 0 ? ['', ' ', "\n"][$random->getInt(0, 2)] : 'Image '.propertyText($random)],
             4 => ['type' => 'email_divider'],
             5 => ['type' => 'email_spacer', 'height' => $random->getInt(-50, 400)],
-            default => ['type' => 'text', 'text' => '<p>'.e(propertyText($random)).'</p>'],
+            default => ['type' => 'text', 'text' => match ($random->getInt(0, 3)) {
+                0 => '<p>'.e(propertyText($random)).'<a href="https://example.com/'.$random->getInt(0, 99).'">'.e(propertyText($random)).'</a></p>',
+                1 => '<p>'.e(propertyText($random)).'<img src="https://example.com/'.$random->getInt(0, 99).'.gif"></p>',
+                2 => '<ul><li><p><strong>'.e(propertyText($random)).'</strong></p></li></ul>',
+                default => '<p>'.e(propertyText($random)).'</p>',
+            }],
         };
     }
 
@@ -90,10 +95,23 @@ it('never compiles a campaign without its unsubscribe link, postal address, text
     $brand = new BrandValues('Example & Co', logoUrl: 'https://example.com/logo.png', postalAddress: ['100 Main <Street>', 'Springfield']);
     $compiler = app(CampaignCompiler::class);
     $images = 0;
+    $refused = 0;
     $broken = [];
     for ($tree = 0; $tree < 150; $tree++) {
         $blocks = propertyBlocks($random);
-        $campaign = $compiler->compileBlocks($template, $blocks, $brand, propertyText($random), propertyText($random));
+
+        // A tree holding an image with no alt text, or one in rich text, is refused rather than compiled
+        try {
+            $campaign = $compiler->compileBlocks($template, $blocks, $brand, propertyText($random), propertyText($random));
+        } catch (InvalidArgumentException $refusal) {
+            $refused++;
+            if (preg_match('/has no alternative text|holds a <img> element/', $refusal->getMessage()) !== 1) {
+                $broken[] = "seed {$seed}, tree {$tree}: refused for another reason: {$refusal->getMessage()}";
+            }
+
+            continue;
+        }
+
         $html = $campaign->html->html;
 
         // The unsubscribe link and the postal address are in both parts, and the text part is not empty
@@ -111,8 +129,12 @@ it('never compiles a campaign without its unsubscribe link, postal address, text
             $checks["alt text on image {$index}"] = trim($image->getAttribute('alt')) !== '';
         }
 
-        // Every image block's alt text is in the text part
+        // Every image block's alt text, and every link's address, is in the text part
         foreach ($blocks as $index => $block) {
+            if ($block['type'] === 'text' && is_string($block['text'] ?? null) && preg_match('#href="([^"]+)"#', $block['text'], $link) === 1) {
+                $checks["block {$index}'s link address in the text part"] = str_contains($campaign->text, $link[1]);
+            }
+
             if ($block['type'] === 'email_image' && is_string($block['alt'] ?? null)) {
                 $checks["block {$index}'s alt text in the text part"] = str_contains($campaign->text, '['.trim($block['alt']).']');
             }
@@ -123,7 +145,9 @@ it('never compiles a campaign without its unsubscribe link, postal address, text
         }
     }
 
-    // The trees held images beyond the 150 logos, so the alt check read some
+    // Some trees were refused and some compiled, and the compiled ones held images beyond their logos
     expect($broken)->toBe([])
-        ->and($images)->toBeGreaterThan(200);
+        ->and($refused)->toBeGreaterThan(10)
+        ->and($refused)->toBeLessThan(140)
+        ->and($images)->toBeGreaterThan(150 - $refused);
 });

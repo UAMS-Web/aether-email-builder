@@ -71,7 +71,8 @@ final readonly class CampaignCompiler
         }
 
         // Compile its content for its site
-        $text = fn (string $key): string => is_scalar($value = $entry->get($key)) ? trim((string) $value) : '';
+        // Read each value as a localization inherits it from its origin
+        $text = fn (string $key): string => is_scalar($value = $entry->value($key)) ? trim((string) $value) : '';
         $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
         $lang = $site->lang();
 

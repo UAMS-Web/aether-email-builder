@@ -43,6 +43,13 @@ final class EmailCompiler
     private const array HEADING_SIZES = ['h1' => [28, 36], 'h2' => [22, 30], 'h3' => [18, 26]];
 
     /**
+     * The elements a rich-text block may hold: what bold, italic, links and lists render.
+     *
+     * @var list<string>
+     */
+    private const array RICH_TEXT_ELEMENTS = ['p', 'br', 'strong', 'b', 'em', 'i', 'a', 'ul', 'ol', 'li'];
+
+    /**
      * The tallest spacer a block may ask for, in pixels.
      */
     private const int MAX_SPACER = 200;
@@ -84,6 +91,11 @@ final class EmailCompiler
                 $name = is_string($type) ? $type : '(no type)';
 
                 throw new InvalidArgumentException("Block {$index} is the set '{$name}', which the email template '{$template->handle}' does not allow.");
+            }
+
+            // Refuse rich text holding an element the campaign's formatting does not offer, such as an image
+            if ($type === 'text') {
+                self::checkRichText($index, self::scalar($block['text'] ?? null));
             }
 
             // Refuse an image with no alternative text, which a reader would never hear or see
@@ -273,6 +285,29 @@ final class EmailCompiler
         }
 
         return $url;
+    }
+
+    /**
+     * Refuse rich text that holds an element outside the formatting a campaign offers.
+     *
+     * The editor offers bold, italic, links and lists only, but Statamic renders
+     * images, headings, tables and code from saved content whatever its buttons
+     * offer, so content saved some other way could carry an image with no
+     * alternative text or an address nobody checked.
+     *
+     * @param  int|string  $index  The block's position, for the error.
+     * @param  string  $html  The rich text's HTML.
+     *
+     * @throws InvalidArgumentException When the HTML holds another element.
+     */
+    private static function checkRichText(int|string $index, string $html): void
+    {
+        preg_match_all('#<\s*/?\s*([a-zA-Z][a-zA-Z0-9-]*)#', $html, $matches);
+        foreach (array_unique(array_map(strtolower(...), $matches[1])) as $element) {
+            if (! in_array($element, self::RICH_TEXT_ELEMENTS, true)) {
+                throw new InvalidArgumentException("Block {$index}'s rich text holds a <{$element}> element, which a campaign's rich text does not allow.");
+            }
+        }
     }
 
     /**

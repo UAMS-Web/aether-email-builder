@@ -12,7 +12,7 @@ This is the companion #17 asks for. It describes what a campaign holds and what 
 
 ## Compiler contract
 
-`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader, and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state.
+`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader (a localization inherits these from its origin), and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state.
 
 The result carries:
 
@@ -27,6 +27,7 @@ Compiling refuses, with an `InvalidArgumentException` naming the problem:
 
 - an entry whose blueprint is not a registered template;
 - a block that is not a set the template allows;
+- rich text holding an element other than a paragraph, line break, bold, italic, link or list, which content saved outside the editor could carry;
 - an image with no alternative text;
 - a button address that is not absolute `http`, `https` or `mailto`, or an image or logo address that is not absolute `http` or `https`.
 

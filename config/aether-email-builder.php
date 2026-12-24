@@ -68,7 +68,7 @@ return [
 
     // The sending site's identity in a campaign's header and footer. `default` applies to every
     // site and `sites.<handle>` overrides it; the site's name comes from the site itself. Values:
-    // `logo_url` and `parent_logo_url` (absolute https addresses), `logo_alt`, `parent_name`,
+    // `logo_url` and `parent_logo_url` (absolute http or https addresses; https avoids clients blocking them), `logo_alt`, `parent_name`,
     // `postal_address` (text with line breaks, or a list of lines), and `notices`, lists of footer
     // paragraphs keyed by template profile. A host that keeps these elsewhere binds its own
     // `UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver` instead.

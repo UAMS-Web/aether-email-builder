@@ -92,7 +92,7 @@ The palette has a light and a dark value for each token. A site overrides any of
 
 ## Campaigns
 
-A campaign's blueprint carries a title, a **Subject**, a **Preheader** and its **Content**. The content's rich text offers bold, italic, links and lists only; headings, images and the rest come from the email sets, so every image has alternative text.
+A campaign's blueprint carries a title, a **Subject**, a **Preheader** and its **Content**. The content's rich text offers bold, italic, links and lists only; headings, images and the rest come from the email sets. Compiling refuses rich text holding any other element, such as an image saved outside the editor, so every image is a set with alternative text.
 
 `UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler::compile($entry)` compiles a campaign entry to its subject, preheader, HTML part and plain-text part. Both parts come from the same blocks on every compile, and nothing is stored on the entry. The header and footer come from the sending site, never from the campaign, so no campaign field can change them:
 

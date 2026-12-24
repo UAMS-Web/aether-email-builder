@@ -25,8 +25,8 @@ final class TemplateBlueprints
 
     /**
      * The formatting the content field's rich text offers: no headings, images, tables or code,
-     * which the email sets or nothing at all cover, so every image in a campaign is a set with
-     * alternative text.
+     * which the email sets or nothing at all cover. The compiler refuses rich text holding any
+     * other element, since content saved outside the editor is not limited to these buttons.
      *
      * @var list<string>
      */

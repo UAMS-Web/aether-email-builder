@@ -268,6 +268,48 @@ it('refuses an entry whose blueprint is not a registered template', function ():
     app(CampaignCompiler::class)->compile($entry);
 })->throws(InvalidArgumentException::class, "The unsaved campaign uses the blueprint 'page', which is not a registered email template.");
 
+it('refuses rich text holding an element the editor does not offer', function (string $html, string $element): void {
+    expect(fn (): string => app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [['type' => 'text', 'text' => $html]], campaignBrand(), 'News')->html->html)
+        ->toThrow(InvalidArgumentException::class, "Block 0's rich text holds a <{$element}> element");
+})->with([
+    'an image' => ['<p><img src="https://example.com/track.gif"></p>', 'img'],
+    'an image in capitals' => ['<p><IMG SRC="https://example.com/track.gif"></p>', 'img'],
+    'a heading' => ['<h2>Hi</h2>', 'h2'],
+    'a table' => ['<table><tr><td>x</td></tr></table>', 'table'],
+    'code' => ['<pre><code>x</code></pre>', 'pre'],
+]);
+
+it('refuses an image node saved in the rich text outside the editor', function (): void {
+    $content = [['type' => 'paragraph', 'content' => [['type' => 'image', 'attrs' => ['src' => 'https://example.com/track.gif']]]]];
+
+    app(CampaignCompiler::class)->compile(campaignEntry(['subject' => 'News', 'email_builder' => $content]));
+})->throws(InvalidArgumentException::class, 'rich text holds a <img> element');
+
+it('keeps the formatting the editor offers', function (): void {
+    $html = '<p><strong>Bold</strong> <em>italic</em> <a href="https://example.com/">link</a><br>line</p><ul><li><p>One</p></li></ul><ol><li><p>Two</p></li></ol>';
+    $compiled = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [['type' => 'text', 'text' => $html]], campaignBrand(), 'News')->html->html;
+
+    expect($compiled)->toContain('<strong>Bold</strong>')
+        ->and($compiled)->toContain('<ol>');
+});
+
+it('reads the subject and preheader a localization inherits from its origin', function (): void {
+    $origin = campaignEntry(['title' => 'Spring', 'subject' => 'Spring news', 'preheader' => 'Clinic hours', 'email_builder' => campaignContent()]);
+    $origin->id('campaign-origin');
+
+    $localization = campaignEntry(['email_builder' => campaignContent()]);
+    $localization->id('campaign-localization');
+    $localization->origin($origin);
+
+    // Put the origin where Statamic looks it up first, as it is never saved
+    Blink::put('origin-Entry-campaign-localization', $origin);
+
+    $campaign = app(CampaignCompiler::class)->compile($localization);
+
+    expect($campaign->subject)->toBe('Spring news')
+        ->and($campaign->preheader)->toBe('Clinic hours');
+});
+
 it('reads the content field into blocks, refusing a chunk that is not one', function (): void {
     expect(CampaignCompiler::blocks(null))->toBe([])
         ->and(CampaignCompiler::blocks([['type' => 'text', 'text' => '<p>Hi</p>'], new Values(['type' => 'email_divider'])]))
