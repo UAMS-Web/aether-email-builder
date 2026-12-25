@@ -282,7 +282,7 @@ it('says an address Sendy refuses at subscription cannot be subscribed, and logs
     expect((string) $page->getContent())->not->toContain('Use the link in your email again later.');
 
     $log->shouldNotHaveReceived('error');
-})->with(SendyClient::REFUSED_ANSWERS);
+})->with(['Bounced email address.', 'Email is suppressed.', 'Invalid email address.']);
 
 it('names the lists joined when the address is refused on another', function (): void {
     Mail::fake();
@@ -321,8 +321,14 @@ it('limits confirmation emails to one address whatever the IP address, answering
 
     $key = SignupController::recipientKey('reader@example.org');
     expect($page)->toContain('Check your email')
-        ->and($key)->toBe(hash_hmac('sha256', 'reader@example.org', config()->string('app.key')))->not->toContain('reader')
+        ->and($key)->toBe(hash_hmac('sha256', 'reader@example.org', config()->string('app.key')))
         ->and(RateLimiter::attempts('aether-email-builder-signup-recipient:'.$key))->toBe(2);
     Mail::assertSentCount(3);
     Mail::assertSent(SignupConfirmationMail::class, fn (SignupConfirmationMail $mail): bool => $mail->hasTo('other@example.org'));
+});
+
+it('refuses to key the per-address limit without an application key, rather than under an empty one', function (): void {
+    config(['app.key' => '']);
+
+    expect(fn (): string => SignupController::recipientKey('reader@example.org'))->toThrow(RuntimeException::class, 'app.key');
 });

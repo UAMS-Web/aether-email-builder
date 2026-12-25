@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
+use RuntimeException;
 use Statamic\Facades\Site as Sites;
 use Statamic\Sites\Site;
 use Throwable;
@@ -92,8 +93,8 @@ final class SignupController extends PublicPageController
             return $this->message($site, 'Check the form', ['Enter a valid email address and choose at least one list.'], 422, $source === '' ? null : ['url' => $source, 'label' => 'Back to the form']);
         }
 
-        // Answer more signup attempts for one address than its hourly limit as a sent one, and send nothing,
-        // so changing IP addresses cannot flood a recipient and the page says nothing about the address
+        // Answer more valid signup attempts for one address than its hourly limit as a sent one, and send
+        // nothing, so changing IP addresses cannot flood a recipient and the page says nothing about the address
         $email = $request->string('email')->trim()->value();
         $recipient = 'aether-email-builder-signup-recipient:'.self::recipientKey($email);
         if (RateLimiter::tooManyAttempts($recipient, $this->settings->perRecipient)) {
@@ -233,13 +234,18 @@ final class SignupController extends PublicPageController
     /**
      * The rate limiter's key for an address: an HMAC of it under the application key, so the limiter's cache holds no address.
      *
-     * @param  string  $email  The address; its case is ignored.
+     * @param  string  $email  The address; its case is ignored, and nothing else is normalized.
+     *
+     * @throws RuntimeException When the application has no key, under which the HMAC could be recomputed by anyone.
      */
     public static function recipientKey(string $email): string
     {
         $key = config('app.key');
+        if (! is_string($key) || $key === '') {
+            throw new RuntimeException('The signup limit needs the application key (`app.key`) set.');
+        }
 
-        return hash_hmac('sha256', mb_strtolower($email), is_string($key) ? $key : '');
+        return hash_hmac('sha256', mb_strtolower($email), $key);
     }
 
     /**

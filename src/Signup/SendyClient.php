@@ -29,7 +29,7 @@ final readonly class SendyClient
      *
      * @var list<string>
      */
-    public const array REFUSED_ANSWERS = ['Email is suppressed.', 'Invalid email address.'];
+    public const array REFUSED_ANSWERS = ['Bounced email address.', 'Email is suppressed.', 'Invalid email address.'];
 
     /**
      * The client.
