@@ -86,6 +86,15 @@ return [
     // footer's unsubscribe address. `[unsubscribe]` is the placeholder Sendy uses.
     'unsubscribe_placeholder' => '[unsubscribe]',
 
+    // The UTM values every web link in a campaign carries when the campaign leaves its own blank:
+    // `utm_source` and `utm_medium`, each a word. The campaign value, `utm_campaign`, defaults to
+    // the campaign's slug. A link that already sets a UTM parameter keeps its own value, and a
+    // button can turn tracking off. No per-recipient value is ever added.
+    'links' => [
+        'utm_source' => 'newsletter',
+        'utm_medium' => 'email',
+    ],
+
     // The limits the add-on's generic preflight rules warn at, each a positive whole number:
     // `subject_max_length` and `preheader_max_length` in characters; `words_per_image`, the
     // fewest words of text each image should have beside it; and `image_max_bytes` and

@@ -102,7 +102,75 @@ A change of the runner image, or of Chromium through a Playwright update, can ch
 - Forced dark mode: Outlook.com and the Gmail apps invert or rewrite colors themselves rather than reading the `prefers-color-scheme` palette, and Apple Mail has its own handling. Only the add-on's own dark palette is shown.
 - Images are always blocked here, so an image's own rendering, and a client that shows images, are not checked.
 
-Those are checked in real clients at release (#43), as `docs/DECISIONS.md` records.
+Those are checked in real clients at release (below), as `docs/DECISIONS.md` records.
+
+## Checking a release in real mail clients
+
+The release owner follows this before tagging a release, so each release records how its email looked in the clients the screenshots cannot see. It uses the **Send test email** action ([README](../README.md#test-send)).
+
+### Does this release need it?
+
+Only a change to what a recipient receives needs a new check. List what changed in the compiled output since the last release:
+
+```bash
+git fetch --tags origin
+git diff --stat "$(git describe --tags --abbrev=0 origin/main)" origin/main -- resources/views/email resources/fieldsets src/Compiler config/aether-email-builder.php
+```
+
+When it prints nothing, no part of a compiled email changed. Record that on the release's check issue (below) with the command and its empty output, and stop. Otherwise run every step.
+
+### What you need
+
+- **A host that delivers mail.** A Statamic host with the release installed, whose `MAIL_MAILER` reaches the internet (SMTP or SES). The `log` and `array` mailers deliver nothing.
+- **A fixture campaign.** In the host's campaign collection, a `newsletter` campaign named `Client check` that holds:
+  - every email set, and a two-column row;
+  - a linked rich-text paragraph and a list;
+  - a button;
+  - an image with alternative text, at a public `https` address.
+
+  Keep it on the host between releases, and add any set a release introduces.
+- **Three fixture inboxes**, each an account the release owner controls and keeps for this check alone:
+
+  | Inbox | Clients checked in it |
+  | --- | --- |
+  | A Microsoft account | Outlook for Windows (classic, which draws with Word), and Outlook.com in a browser |
+  | A Google account | Gmail in a browser, and the Gmail app on a phone |
+  | An Apple iCloud account | Apple Mail on macOS, and Mail on iOS |
+
+  Their addresses are not written in this repository, which is public. The release owner keeps them.
+
+### Send
+
+1. Open `Client check` in the host's Control Panel and run **Send test email** with the three fixture addresses. One send reaches all three; the action allows five addresses and ten sends an hour.
+2. Confirm the Control Panel reports the send. A refusal names the reason: fix it and send again.
+
+### Check each client
+
+In each of the six clients, open the message, allow images, and take one screenshot of the whole message. Where the client has a dark mode (Outlook.com, both Gmail clients, both Apple clients), take a second screenshot in dark mode.
+
+In each screenshot, look for:
+
+- the inbox list showing the preheader after the subject;
+- the 600px column centered, and the two-column row side by side on a desktop, stacked on a phone;
+- the button drawn with its color and label, not as a bare link;
+- the image shown, at its size, with nothing stretched;
+- the header lockup, and the footer with its postal address and the sample unsubscribe link;
+- every text legible on its background, in both modes;
+- in Gmail, no `[Message clipped]` link at the end.
+
+### Record
+
+Open an issue titled ``Check `vX.Y.Z` in real mail clients``, with a row per client:
+
+| Client | Checked | Light | Dark | Defects |
+| --- | --- | --- | --- | --- |
+| Outlook for Windows (classic) | yes / no, and why | screenshot | none | ... |
+
+Attach the screenshots to the issue. A client not checked stays in the table with the reason (no access to the device, for example), so a gap is visible. File each defect as its own bug issue and link it from the row. Close the check issue when the table is complete, then tag the release.
+
+### When to buy a rendering service
+
+`docs/DECISIONS.md` (#13) records the trigger: the first rendering defect found in Outlook for Windows or Gmail, the clients the screenshots cannot see. When a check finds one, file it with the `research` label as well as the bug, and reopen the choice of a paid rendering service on it. Prices were last recorded on 2026-12-24, in the #13 entry.
 
 ## Platforms
 

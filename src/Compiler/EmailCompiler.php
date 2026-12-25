@@ -264,7 +264,7 @@ final class EmailCompiler
                 return ['text' => $text('text'), 'level' => $level, 'size' => self::HEADING_SIZES[$level][0], 'line_height' => self::HEADING_SIZES[$level][1]];
             })(),
             'email_text' => ['html' => self::paragraphs(self::scalar($block['text'] ?? null))],
-            'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto']))],
+            'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto', 'tel']))],
             'email_image' => self::image($block),
             'email_spacer' => ['height' => max(0, min(self::MAX_SPACER, (int) self::scalar($block['height'] ?? 24)))],
             default => [],

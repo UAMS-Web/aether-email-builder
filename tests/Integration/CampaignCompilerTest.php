@@ -176,9 +176,9 @@ it('compiles a campaign entry from its subject, preheader and content, storing n
         ->and($campaign->preheader)->toBe('Clinic hours')
         ->and($campaign->html->html)->toContain('<title>Spring news</title>')
         ->and($campaign->html->html)->toContain('Clinic hours</h2>')
-        ->and($campaign->html->html)->toContain('<a href="https://example.com/spring"')
+        ->and($campaign->html->html)->toContain('<a href="https://example.com/spring?utm_source=newsletter&amp;utm_medium=email&amp;utm_campaign=campaign"')
         ->and($campaign->text)->toContain("Clinic hours\n\nOpen weekdays.\n\nClosed on holidays.")
-        ->and($campaign->text)->toContain('spring issue (https://example.com/spring)')
+        ->and($campaign->text)->toContain('spring issue (https://example.com/spring?utm_source=newsletter&utm_medium=email&utm_campaign=campaign)')
         ->and(campaignData($entry))->toBe($before)
         ->and($before)->toHaveKeys(['title', 'subject', 'preheader', 'email_builder'])
         ->and($entry->id())->toBeNull();
