@@ -40,6 +40,7 @@ final class SignupConfirmationMail extends Mailable
      */
     public function content(): Content
     {
+        /** @var view-string $text The add-on's own view, which a host may override but not remove. */
         $text = 'aether-email-builder::mail.text';
 
         return new Content(

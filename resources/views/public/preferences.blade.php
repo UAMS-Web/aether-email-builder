@@ -6,8 +6,7 @@
 @if ($notice)
 <p class="aeb-notice" role="status">{{ $notice }}</p>
 @endif
-<form method="post" action="{{ route('aether-email-builder.signup.preferences.update') }}">
-{{ csrf_field() }}
+<form method="post" action="{{ route('statamic.aether-email-builder.signup.preferences.update') }}">
 <input type="hidden" name="token" value="{{ $token }}">
 <fieldset>
 <legend>Email you receive</legend>

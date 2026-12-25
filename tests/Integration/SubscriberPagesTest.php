@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Client\Request as SendyRequest;
 use Illuminate\Http\Response;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -36,13 +37,45 @@ it('unsubscribes at once on a one-click POST that carries nothing but the signed
     Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/unsubscribe' && $request->data() === ['email' => 'reader@example.org', 'list' => 'LIST-NEWS', 'boolean' => 'true']);
 });
 
-it('takes the one-click POST without a form token, while the form routes keep theirs', function (): void {
-    $excluded = fn (string $name): array => Route::getRoutes()->getByName($name)?->excludedMiddleware() ?? [];
+it('runs the signed-link routes with no session and no form token, while the form submission keeps both', function (string $name, bool $signed): void {
+    $route = Route::getRoutes()->getByName($name) ?? throw new RuntimeException("The route {$name} is not registered.");
+    $middleware = Route::gatherRouteMiddleware($route);
 
-    expect($excluded('aether-email-builder.signup.unsubscribed'))->toContain(ValidateCsrfToken::class)
-        ->and($excluded('aether-email-builder.signup.submit'))->toBe([])
-        ->and($excluded('aether-email-builder.signup.confirmed'))->toBe([])
-        ->and($excluded('aether-email-builder.signup.preferences.update'))->toBe([]);
+    expect(in_array(StartSession::class, $middleware, true))->toBe(! $signed)
+        ->and(in_array(PreventRequestForgery::class, $middleware, true))->toBe(! $signed);
+})->with([
+    'the form submission' => ['statamic.aether-email-builder.signup.submit', false],
+    'the confirmation page' => ['statamic.aether-email-builder.signup.confirm', true],
+    'the confirmation' => ['statamic.aether-email-builder.signup.confirmed', true],
+    'the cancellation' => ['statamic.aether-email-builder.signup.cancel', true],
+    'the preference center' => ['statamic.aether-email-builder.signup.preferences', true],
+    'its update' => ['statamic.aether-email-builder.signup.preferences.update', true],
+    'the unsubscribe page' => ['statamic.aether-email-builder.signup.unsubscribe', true],
+    'the one-click unsubscribe' => ['statamic.aether-email-builder.signup.unsubscribed', true],
+]);
+
+it('sets no session cookie on opening a signed link, so no session holds the link', function (): void {
+    signupFakeSendy(['LIST-NEWS' => 'Subscribed']);
+
+    $response = $this->get(signupLinks()->preferences('reader@example.org', 'default'))->assertOk();
+
+    expect(collect($response->headers->getCookies())->map->getName()->all())->not->toContain(config('session.cookie'));
+});
+
+it('refuses an unsubscribe link naming a list no longer configured, rather than reporting an unsubscribe', function (): void {
+    signupFakeSendy();
+    $link = signupLinks()->unsubscribe('reader@example.org', 'default', ['news', 'retired']);
+
+    $this->post($link)->assertStatus(409)->assertSee('We could not unsubscribe you')->assertDontSee('You are unsubscribed');
+
+    Http::assertNothingSent();
+});
+
+it("builds the emails' links on the configured address, never the request's host", function (): void {
+    config(['app.url' => 'https://www.example.test']);
+    $this->get('http://evil.example/');
+
+    expect(signupLinks()->preferences('reader@example.org', 'default'))->toStartWith('https://www.example.test/!/aether-email-builder/preferences?token=');
 });
 
 it('shows an unsubscribe page on opening the link, whose button posts to it, without unsubscribing', function (): void {
@@ -63,11 +96,11 @@ it('shows every allowed list in the preference center, ticked where the address 
 });
 
 it('joins the lists ticked and leaves the lists unticked, recording the join as consent', function (): void {
-    signupFakeSendy(['LIST-NEWS' => 'Subscribed', 'LIST-EVENTS' => 'Not subscribed']);
+    signupFakeSendy(['LIST-NEWS' => 'Subscribed', 'LIST-EVENTS' => 'Email does not exist in list']);
     Carbon::setTestNow('2026-12-24 12:00:00');
     $token = signupToken(signupLinks()->preferences('reader@example.org', 'default'));
 
-    $this->post(route('aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['events']])->assertOk()->assertSee('Your subscriptions are saved.');
+    $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['events']])->assertOk()->assertSee('Your subscriptions are saved.');
 
     Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/unsubscribe' && $request['list'] === 'LIST-NEWS');
     Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/subscribe' && $request['list'] === 'LIST-EVENTS'
@@ -79,12 +112,12 @@ it('leaves a bounced or complained list alone, and offers it disabled', function
     $link = signupLinks()->preferences('reader@example.org', 'default');
 
     expect($this->get($link)->getContent())->toMatch('/value="news"\s+disabled/');
-    $this->post(route('aether-email-builder.signup.preferences.update'), ['token' => signupToken($link), 'lists' => ['news', 'events']])->assertOk();
+    $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => signupToken($link), 'lists' => ['news', 'events']])->assertOk();
 
     Http::assertNotSent(fn (SendyRequest $request): bool => ! str_ends_with($request->url(), 'subscription-status.php'));
 });
 
-it('renders the pages in the sending site\'s brand, with the parent entity\'s lockup', function (): void {
+it("renders the pages in the sending site's brand, with the parent entity's lockup", function (): void {
     signupFakeSendy();
     config(['aether-email-builder.brand.default' => [
         'logo_url' => 'https://cdn.example.org/clinic.png',
@@ -108,8 +141,8 @@ it('refuses a changed, expired or misused preference or unsubscribe link with a 
     $unsubscribe = signupLinks()->unsubscribe('reader@example.org', 'default', ['news']);
 
     $this->get($preferences.'x')->assertStatus(403)->assertSee('This link does not work');
-    $this->post(route('aether-email-builder.signup.unsubscribed', ['token' => signupToken($preferences)]))->assertStatus(403);
-    $this->get(route('aether-email-builder.signup.unsubscribe', ['token' => signupToken(signupLinks()->cancel('default'))]))->assertStatus(403);
+    $this->post(route('statamic.aether-email-builder.signup.unsubscribed', ['token' => signupToken($preferences)]))->assertStatus(403);
+    $this->get(route('statamic.aether-email-builder.signup.unsubscribe', ['token' => signupToken(signupLinks()->cancel('default'))]))->assertStatus(403);
 
     Carbon::setTestNow(Carbon::now()->addDays(366));
     $this->post($unsubscribe)->assertStatus(410)->assertSee('This link has expired');
@@ -121,14 +154,14 @@ it('refuses a changed, expired or misused preference or unsubscribe link with a 
 it('renders a form posting the lists, the site, the page and an empty honeypot', function (): void {
     $html = (string) Antlers::parse('{{ campaigns:form lists="news|events" button="Join" }}');
 
-    expect($html)->toContain('action="'.route('aether-email-builder.signup.submit').'"')
+    expect($html)->toContain('action="'.route('statamic.aether-email-builder.signup.submit').'"')
         ->toContain('name="_token" value="'.csrf_token().'"')
         ->toContain('name="lists[]" value="news"', 'name="lists[]" value="events"', 'name="site" value="default"')
         ->toContain('name="aeb_website" value="" tabindex="-1"', '<label for="', 'type="email"', '>Join</button>');
 });
 
 it('refuses a form naming no list, or a list not on the allow-list', function (string $tag): void {
-    expect(fn () => (string) Antlers::parse($tag))->toThrow(InvalidArgumentException::class);
+    expect(fn (): string => (string) Antlers::parse($tag))->toThrow(InvalidArgumentException::class);
 })->with([
     'no list' => ['{{ campaigns:form }}'],
     'unknown list' => ['{{ campaigns:form lists="news|staff-only" }}'],

@@ -52,7 +52,7 @@ final class SubscriberController extends PublicPageController
             return $subscriber;
         }
 
-        return $this->preferencesPage($sendy, $subscriber, (string) $request->query('token'));
+        return $this->preferencesPage($sendy, $subscriber, $request->string('token')->value());
     }
 
     /**
@@ -80,16 +80,16 @@ final class SubscriberController extends PublicPageController
 
                 $joins = in_array($handle, $wanted, true);
                 if ($joins && $status !== 'Subscribed') {
-                    $sendy->subscribe($subscriber['email'], $list['id'], '', $this->settings->consentRecord(['submitted_at' => $now, 'confirmed_at' => $now, 'site' => $subscriber['site'], 'lists' => $list['id']]), (string) $request->ip(), route('aether-email-builder.signup.preferences'));
+                    $sendy->subscribe($subscriber['email'], $list['id'], '', $this->settings->consentRecord(['submitted_at' => $now, 'confirmed_at' => $now, 'site' => $subscriber['site'], 'lists' => $list['id']]), (string) $request->ip(), url()->to('/'));
                 } elseif (! $joins && $status === 'Subscribed') {
                     $sendy->unsubscribe($subscriber['email'], $list['id']);
                 }
             }
-        } catch (SendyException $exception) {
-            return $this->sendyFailed($subscriber['site'], $exception);
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
-        return $this->preferencesPage($sendy, $subscriber, (string) $token, 'Your subscriptions are saved.');
+        return $this->preferencesPage($sendy, $subscriber, is_string($token) ? $token : '', 'Your subscriptions are saved.');
     }
 
     /**
@@ -120,14 +120,21 @@ final class SubscriberController extends PublicPageController
             return $subscriber;
         }
 
+        // A list the link names that is no longer configured cannot be left, so say so rather
+        // than report an unsubscribe that did not happen
+        $unknown = array_values(array_filter($subscriber['lists'], fn (string $handle): bool => ! $this->settings->hasList($handle)));
+        if ($unknown !== []) {
+            Log::error('An unsubscribe link names lists that are not in the signup settings.', ['site' => $subscriber['site'], 'lists' => $unknown]);
+
+            return $this->message($subscriber['site'], 'We could not unsubscribe you', ['This link names a list we no longer have. Reply to any of our emails and we will remove you by hand.'], 409);
+        }
+
         try {
             foreach ($subscriber['lists'] as $handle) {
-                if ($this->settings->hasList($handle)) {
-                    $sendy->unsubscribe($subscriber['email'], $this->settings->lists[$handle]['id']);
-                }
+                $sendy->unsubscribe($subscriber['email'], $this->settings->lists[$handle]['id']);
             }
-        } catch (SendyException $exception) {
-            return $this->sendyFailed($subscriber['site'], $exception);
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
         $labels = $this->labels($subscriber['lists']);
@@ -153,8 +160,8 @@ final class SubscriberController extends PublicPageController
 
         try {
             $data = $this->signed->open($purpose, $token);
-        } catch (InvalidLink $link) {
-            return $this->refused($link);
+        } catch (InvalidLink $invalidLink) {
+            return $this->refused($invalidLink);
         }
 
         $lists = $data['lists'] ?? [];
@@ -178,8 +185,8 @@ final class SubscriberController extends PublicPageController
                 $status = $sendy->status($subscriber['email'], $list['id']);
                 $lists[] = ['handle' => $handle, 'label' => $list['label'], 'subscribed' => $status === 'Subscribed', 'blocked' => in_array($status, SendyClient::BLOCKED_STATUSES, true)];
             }
-        } catch (SendyException $exception) {
-            return $this->sendyFailed($subscriber['site'], $exception);
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
         return $this->page('preferences', $subscriber['site'], ['token' => $token, 'lists' => $lists, 'notice' => $notice]);

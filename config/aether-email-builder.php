@@ -106,7 +106,7 @@ return [
     'signup' => [
 
         // The Sendy installation's base address, such as https://sendy.example.org, and its API
-        // key (Sendy's Settings page). Signups are refused until both are set.
+        // key (Sendy's Settings page). No signup is taken until both are set.
         'sendy_url' => env('AETHER_EMAIL_BUILDER_SENDY_URL'),
         'sendy_api_key' => env('AETHER_EMAIL_BUILDER_SENDY_API_KEY'),
 

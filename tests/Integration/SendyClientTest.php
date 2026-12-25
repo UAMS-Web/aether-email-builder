@@ -26,13 +26,13 @@ function sendyAnswering(string $body, int $status = 200): SendyClient
     return new SendyClient(app(Factory::class), 'https://sendy.example.test', 'key');
 }
 
-it('takes Sendy\'s success, and an address already on the list, as a subscription', function (string $answer): void {
+it("takes Sendy's success, and an address already on the list, as a subscription", function (string $answer): void {
     sendyAnswering($answer)->subscribe('a@example.org', 'LIST', 'A', ['api_key' => 'forged']);
 
     Http::assertSent(fn (SendyRequest $request): bool => $request['api_key'] === 'key' && $request['silent'] === 'true');
 })->with(['1', 'true', 'Already subscribed.']);
 
-it('raises Sendy\'s refusal of a subscription, naming the list and never the address', function (): void {
+it("raises Sendy's refusal of a subscription, naming the list and never the address", function (): void {
     expect(fn () => sendyAnswering('Email is suppressed.')->subscribe('a@example.org', 'LIST'))
         ->toThrow(fn (SendyException $exception) => expect($exception->getMessage())->toContain('LIST', 'Email is suppressed.')->not->toContain('a@example.org'));
 });
@@ -56,15 +56,15 @@ it('reads each status Sendy names, and an address not on the list as not subscri
 ]);
 
 it('raises an unknown status answer, an HTTP error and an unreachable Sendy', function (): void {
-    expect(fn () => sendyAnswering('Invalid API key')->status('a@example.org', 'LIST'))->toThrow(SendyException::class)
+    expect(fn (): string => sendyAnswering('Invalid API key')->status('a@example.org', 'LIST'))->toThrow(SendyException::class)
         ->and(fn () => sendyAnswering('down', 500)->unsubscribe('a@example.org', 'LIST'))->toThrow(SendyException::class, 'HTTP 500');
 
-    Http::fake(fn () => throw new ConnectionException('timed out'));
-    expect(fn () => (new SendyClient(app(Factory::class), 'https://sendy.example.test', 'key'))->unsubscribe('a@example.org', 'LIST'))
+    Http::fake(fn (): never => throw new ConnectionException('timed out'));
+    expect(fn () => new SendyClient(app(Factory::class), 'https://sendy.example.test', 'key')->unsubscribe('a@example.org', 'LIST'))
         ->toThrow(SendyException::class, 'could not be reached');
 });
 
-it('reads the signup settings, trimming text and the address\'s trailing slash, and leaving out a consent part set to null', function (): void {
+it("reads the signup settings, trimming text and the address's trailing slash, and leaving out a consent part set to null", function (): void {
     $settings = SignupSettings::fromConfig([
         'sendy_url' => ' https://sendy.example.test/ ',
         'sendy_api_key' => 'key',
@@ -81,7 +81,7 @@ it('reads the signup settings, trimming text and the address\'s trailing slash, 
 });
 
 it('refuses a malformed signup setting, naming it', function (array $config, string $named): void {
-    expect(fn () => SignupSettings::fromConfig($config))->toThrow(InvalidArgumentException::class, $named);
+    expect(fn (): SignupSettings => SignupSettings::fromConfig($config))->toThrow(InvalidArgumentException::class, $named);
 })->with([
     'address not text' => [['sendy_url' => 5], 'sendy_url'],
     'lists not a list' => [['lists' => 'news'], 'signup.lists'],

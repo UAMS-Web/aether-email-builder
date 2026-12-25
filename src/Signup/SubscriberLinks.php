@@ -73,7 +73,7 @@ final readonly class SubscriberLinks
      */
     public function unsubscribe(string $email, string $site, array $lists): string
     {
-        return $this->url('unsubscribe', SignedLinks::UNSUBSCRIBE, ['email' => $email, 'site' => $site, 'lists' => array_values($lists)], $this->settings->linkDays * 86400);
+        return $this->url('unsubscribe', SignedLinks::UNSUBSCRIBE, ['email' => $email, 'site' => $site, 'lists' => $lists], $this->settings->linkDays * 86400);
     }
 
     /**
@@ -88,6 +88,11 @@ final readonly class SubscriberLinks
      */
     private function url(string $route, string $purpose, array $data, int $seconds): string
     {
-        return route('aether-email-builder.signup.'.$route, ['token' => $this->signed->seal($purpose, $data, $seconds)]);
+        // Built on the application's configured address, never the request's: a link built from
+        // a forged `Host` header would put another site's address in a genuine email
+        $path = route('statamic.aether-email-builder.signup.'.$route, ['token' => $this->signed->seal($purpose, $data, $seconds)], false);
+        $root = config('app.url');
+
+        return (is_string($root) ? rtrim($root, '/') : '').$path;
     }
 }

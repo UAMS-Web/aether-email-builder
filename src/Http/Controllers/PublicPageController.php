@@ -33,7 +33,10 @@ abstract class PublicPageController
         $resolved = $this->brands->site($site);
         $lang = $resolved->lang();
 
-        return new Response(view('aether-email-builder::public.'.$view, [
+        /** @var view-string $name One of the add-on's own public page views. */
+        $name = 'aether-email-builder::public.'.$view;
+
+        return new Response(view($name, [
             ...$data,
             'brand' => $this->brands->for($site),
             'lang' => is_string($lang) ? $lang : 'en',

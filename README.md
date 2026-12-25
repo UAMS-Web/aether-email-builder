@@ -212,7 +212,7 @@ The email's footer link cancels the signup, which only says so: nothing was kept
 
 The preference center and the unsubscribe landing are reached by signed links that `UAMSWeb\Aether\EmailBuilder\Signup\SubscriberLinks` builds for an address the caller knows (`preferences()` and `unsubscribe()`). An unsubscribe link unsubscribes on a `POST` with no form token, so it is the target of a mail client's one-click unsubscribe (RFC 8058); opening it shows a page whose button sends that `POST`. Every public page carries the sending site's brand, from the same brand resolver the compiler uses, and a changed or expired link gets a branded page saying so.
 
-Signups are refused until Sendy's address and API key are set:
+No signup is taken until Sendy's address and API key are set:
 
 ```php
 'signup' => [

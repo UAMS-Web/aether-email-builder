@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Client\Request as SendyRequest;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -36,7 +37,7 @@ afterEach(function (): void {
  */
 function signupSubmit(array $overrides = []): SignupConfirmationMail
 {
-    test()->post(route('aether-email-builder.signup.submit'), signupForm($overrides))->assertOk()->assertSee('Check your email');
+    test()->post(route('statamic.aether-email-builder.signup.submit'), signupForm($overrides))->assertOk()->assertSee('Check your email');
 
     $sent = null;
     Mail::assertSent(SignupConfirmationMail::class, function (SignupConfirmationMail $mail) use (&$sent): bool {
@@ -83,7 +84,7 @@ it('confirms only through the page button, then subscribes in Sendy single opt-i
     Http::assertNothingSent();
 
     Carbon::setTestNow('2026-12-24 11:30:00');
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => signupToken($link)])->assertOk()->assertSee('You are subscribed');
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => signupToken($link)])->assertOk()->assertSee('You are subscribed');
 
     Http::assertSentCount(2);
     foreach (['LIST-NEWS', 'LIST-EVENTS'] as $list) {
@@ -112,14 +113,14 @@ it('fills the confirmation email footer with a signed cancel link instead of the
         ->and($mail->textPart)->not->toContain('[unsubscribe]')->toContain('/signup/cancel?token=');
 
     preg_match('#(https?://\S+/signup/cancel\?token=\S+)#', $mail->textPart, $match);
-    $this->get($match[1])->assertOk()->assertSee('You will not be subscribed');
+    $this->get($match[1] ?? throw new RuntimeException('The text part has no cancel link.'))->assertOk()->assertSee('You will not be subscribed');
 });
 
 it('answers a filled-in honeypot as a sent signup and sends nothing', function (): void {
     Mail::fake();
     signupFakeSendy();
 
-    $this->post(route('aether-email-builder.signup.submit'), signupForm(['aeb_website' => 'https://spam.example']))->assertOk()->assertSee('Check your email');
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm(['aeb_website' => 'https://spam.example']))->assertOk()->assertSee('Check your email');
 
     Mail::assertNothingSent();
     Http::assertNothingSent();
@@ -128,7 +129,7 @@ it('answers a filled-in honeypot as a sent signup and sends nothing', function (
 it('refuses an invalid address or a list not on the allow-list, sending nothing', function (array $fields): void {
     Mail::fake();
 
-    $this->post(route('aether-email-builder.signup.submit'), signupForm($fields))->assertStatus(422)->assertSee('Check the form');
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm($fields))->assertStatus(422)->assertSee('Check the form');
 
     Mail::assertNothingSent();
 })->with([
@@ -141,9 +142,9 @@ it('refuses more submissions from one IP address than the limit allows', functio
     Mail::fake();
     signupConfigure(['per_minute' => 2]);
 
-    $this->post(route('aether-email-builder.signup.submit'), signupForm())->assertOk();
-    $this->post(route('aether-email-builder.signup.submit'), signupForm())->assertOk();
-    $this->post(route('aether-email-builder.signup.submit'), signupForm())->assertStatus(429);
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm())->assertOk();
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm())->assertOk();
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm())->assertStatus(429);
 
     Mail::assertSentCount(2);
 });
@@ -152,7 +153,7 @@ it('refuses a signup while Sendy is not configured', function (): void {
     Mail::fake();
     signupConfigure(['sendy_api_key' => null]);
 
-    $this->post(route('aether-email-builder.signup.submit'), signupForm())->assertStatus(503);
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm())->assertStatus(503);
 
     Mail::assertNothingSent();
 });
@@ -163,12 +164,12 @@ it('refuses a changed, expired or misused confirmation link with a branded page'
     config(['aether-email-builder.brand.default' => ['parent_name' => 'Example Health System']]);
     $token = signupToken(signupConfirmLink(signupSubmit()));
 
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => substr($token, 0, -4).'AAAA'])->assertStatus(403)->assertSee('This link does not work')->assertSee('Example Health System');
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => signupToken(signupLinks()->preferences('reader@example.org', 'default'))])->assertStatus(403);
-    $this->get(route('aether-email-builder.signup.confirm'))->assertStatus(403);
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => substr($token, 0, -4).'AAAA'])->assertStatus(403)->assertSee('This link does not work')->assertSee('Example Health System');
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => signupToken(signupLinks()->preferences('reader@example.org', 'default'))])->assertStatus(403);
+    $this->get(route('statamic.aether-email-builder.signup.confirm'))->assertStatus(403);
 
     Carbon::setTestNow(Carbon::now()->addHours(49));
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => $token])->assertStatus(410)->assertSee('This link has expired');
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertStatus(410)->assertSee('This link has expired');
 
     Http::assertNothingSent();
 });
@@ -176,12 +177,12 @@ it('refuses a changed, expired or misused confirmation link with a branded page'
 it('says so on a branded page, and logs without the address, when Sendy refuses a confirmed signup', function (): void {
     Mail::fake();
     Http::fake(['*' => Http::response('Invalid list ID.')]);
-    Log::spy();
+    $log = Log::spy();
     $token = signupToken(signupConfirmLink(signupSubmit()));
 
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => $token])->assertStatus(502)->assertSee('We could not finish your signup');
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertStatus(502)->assertSee('We could not finish your signup');
 
-    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains($message.json_encode($context), 'reader@example.org'));
+    $log->shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains($message.json_encode($context), 'reader@example.org'));
 });
 
 it('stores the address nowhere: no file, session value or log line holds it at any step', function (): void {
@@ -189,14 +190,14 @@ it('stores the address nowhere: no file, session value or log line holds it at a
     Mail::fake();
     signupFakeSendy();
     $logged = [];
-    Log::listen(function ($event) use (&$logged): void {
+    Log::listen(function (MessageLogged $event) use (&$logged): void {
         $logged[] = $event->message.json_encode($event->context);
     });
 
     // Submit, open the link and confirm
     $link = signupConfirmLink(signupSubmit(['email' => $address]));
     $this->get($link)->assertOk();
-    $this->post(route('aether-email-builder.signup.confirmed'), ['token' => signupToken($link)])->assertOk();
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => signupToken($link)])->assertOk();
 
     // The address went to the mailer and to Sendy, and was written nowhere
     $holding = array_filter(signupStoredFiles(), fn (string $path): bool => str_contains((string) file_get_contents($path), $address));
@@ -208,19 +209,19 @@ it('stores the address nowhere: no file, session value or log line holds it at a
 
 it('logs a failed confirmation email by its class only, since a mail error can quote the address', function (): void {
     Mail::shouldReceive('to')->andThrow(new RuntimeException('550 rejected for reader@example.org'));
-    Log::spy();
+    $log = Log::spy();
 
-    $this->post(route('aether-email-builder.signup.submit'), signupForm())->assertStatus(503)->assertSee('We could not send the email');
+    $this->post(route('statamic.aether-email-builder.signup.submit'), signupForm())->assertStatus(503)->assertSee('We could not send the email');
 
-    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains($message.json_encode($context), 'reader@example.org'));
+    $log->shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => ! str_contains($message.json_encode($context), 'reader@example.org'));
 });
 
 it('reads a pending signup back from its token data, and refuses data that is not one', function (): void {
     $signup = new PendingSignup('a@example.org', '', ['news'], 'default', '', '127.0.0.1', '2026-12-24T10:00:00+00:00');
 
     expect(PendingSignup::fromArray($signup->toArray()))->toEqual($signup)
-        ->and(fn () => PendingSignup::fromArray([...$signup->toArray(), 'lists' => []]))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => PendingSignup::fromArray([...$signup->toArray(), 'email' => null]))->toThrow(InvalidArgumentException::class);
+        ->and(fn (): PendingSignup => PendingSignup::fromArray([...$signup->toArray(), 'lists' => []]))->toThrow(InvalidArgumentException::class)
+        ->and(fn (): PendingSignup => PendingSignup::fromArray([...$signup->toArray(), 'email' => null]))->toThrow(InvalidArgumentException::class);
 });
 
 /**

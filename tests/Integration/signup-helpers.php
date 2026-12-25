@@ -56,9 +56,9 @@ function signupFakeSendy(array $statuses = []): void
 {
     Http::fake(function (Request $request) use ($statuses) {
         if (str_ends_with($request->url(), '/api/subscribers/subscription-status.php')) {
-            $list = $request->data()['list_id'] ?? '';
+            $list = $request->data()['list_id'] ?? null;
 
-            return Http::response($statuses[$list] ?? 'Email does not exist in list');
+            return Http::response(is_string($list) && isset($statuses[$list]) ? $statuses[$list] : 'Email does not exist in list');
         }
 
         return Http::response('1');
@@ -76,8 +76,8 @@ function signupLinks(): SubscriberLinks
 /**
  * The form a visitor submits, with an address and the news list.
  *
- * @param  array<string, mixed>  $overrides  Fields to lay over the defaults.
- * @return array<string, mixed>
+ * @param  array<array-key, mixed>  $overrides  Fields to lay over the defaults.
+ * @return array<array-key, mixed>
  */
 function signupForm(array $overrides = []): array
 {

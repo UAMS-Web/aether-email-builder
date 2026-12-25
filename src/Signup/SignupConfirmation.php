@@ -65,7 +65,8 @@ final readonly class SignupConfirmation
             ['type' => 'email_text', 'text' => 'If you did not ask for this, ignore this email or use the link at the bottom of it.'],
         ];
 
-        $compiled = $this->compiler->compileBlocks($template, $blocks, $this->brands->for($signup->site), self::SUBJECT, '', $site->lang() ?? 'en');
+        $lang = $site->lang();
+        $compiled = $this->compiler->compileBlocks($template, $blocks, $this->brands->for($signup->site), self::SUBJECT, '', is_string($lang) ? $lang : 'en');
 
         // Fill the unsubscribe placeholder with the cancellation link, escaped in the HTML part as the compiler escapes it
         $placeholder = $this->compiler->unsubscribePlaceholder();

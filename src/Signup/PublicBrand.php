@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Signup;
 
+use Illuminate\Support\Facades\Log;
+use LogicException;
 use Statamic\Facades\Site as Sites;
 use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
@@ -32,12 +34,18 @@ final readonly class PublicBrand
 
     /**
      * The site of a handle, or the default site when the handle names none.
+     *
+     * @throws LogicException When Statamic has no default site.
      */
     public function site(?string $handle): Site
     {
         $site = is_string($handle) ? Sites::get($handle) : null;
+        $site = $site instanceof Site ? $site : Sites::default();
+        if (! $site instanceof Site) {
+            throw new LogicException('Statamic has no default site.');
+        }
 
-        return $site instanceof Site ? $site : Sites::default();
+        return $site;
     }
 
     /**
@@ -51,6 +59,13 @@ final readonly class PublicBrand
         $site = $this->site($handle);
         $template = $this->templates->find($this->settings->template);
 
-        return $template instanceof EmailTemplate ? $this->brands->resolve($site, $template) : new BrandValues((string) $site->name());
+        if ($template instanceof EmailTemplate) {
+            return $this->brands->resolve($site, $template);
+        }
+
+        Log::warning('The signup template is not registered, so the public signup pages carry the site name alone.', ['template' => $this->settings->template]);
+        $name = $site->name();
+
+        return new BrandValues(is_string($name) ? $name : $site->handle());
     }
 }

@@ -6,7 +6,6 @@ namespace UAMSWeb\Aether\EmailBuilder\Signup;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
-use Illuminate\Http\Client\Response;
 
 /**
  * Subscribes and unsubscribes an address through Sendy's API, and reads its status on a list.
@@ -120,14 +119,12 @@ final readonly class SendyClient
     {
         try {
             $response = $this->http->asForm()->timeout(15)->post($this->url.$path, $form);
-        } catch (ConnectionException $exception) {
-            throw new SendyException("Sendy could not be reached for the list '{$listId}'.", previous: $exception);
+        } catch (ConnectionException $connectionException) {
+            throw new SendyException("Sendy could not be reached for the list '{$listId}'.", previous: $connectionException);
         }
 
-        if (! $response instanceof Response || ! $response->successful()) {
-            $status = $response instanceof Response ? $response->status() : 'no response';
-
-            throw new SendyException("Sendy answered HTTP {$status} for the list '{$listId}'.");
+        if (! $response->successful()) {
+            throw new SendyException("Sendy answered HTTP {$response->status()} for the list '{$listId}'.");
         }
 
         return trim($response->body());

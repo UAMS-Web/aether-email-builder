@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Tags;
 
 use InvalidArgumentException;
 use Statamic\Facades\Site as Sites;
+use Statamic\Sites\Site;
 use Statamic\Tags\Tags;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
 
@@ -35,7 +36,7 @@ final class Campaigns extends Tags
     {
         $settings = app(SignupSettings::class);
 
-        $lists = array_values(array_filter(array_map(trim(...), preg_split('/[|,]/', (string) $this->params->get('lists', '')) ?: [])));
+        $lists = array_values(array_filter(array_map(trim(...), preg_split('/[|,]/', self::text($this->params->get('lists', ''))) ?: [])));
         if ($lists === []) {
             throw new InvalidArgumentException('The {{ campaigns:form }} tag needs `lists`, the signup list handles it subscribes to.');
         }
@@ -47,17 +48,29 @@ final class Campaigns extends Tags
         }
 
         $site = Sites::current();
+        $handle = $site instanceof Site ? $site->handle() : 'default';
 
-        return view('aether-email-builder::tags.form', [
-            'action' => route('aether-email-builder.signup.submit'),
+        /** @var view-string $view The add-on's own view, which a host may override but not remove. */
+        $view = 'aether-email-builder::tags.form';
+
+        return view($view, [
+            'action' => route('statamic.aether-email-builder.signup.submit'),
             'lists' => $lists,
             'labels' => array_map(fn (string $handle): string => $settings->lists[$handle]['label'], $lists),
-            'site' => $site->handle(),
+            'site' => $handle,
             'source' => request()->url(),
             'honeypot' => $settings->honeypot,
             'askName' => $this->params->bool('name', true),
-            'button' => (string) $this->params->get('button', 'Subscribe'),
+            'button' => self::text($this->params->get('button', 'Subscribe')),
             'id' => 'aeb-signup-'.substr(md5(implode('|', $lists)), 0, 8),
         ])->render();
+    }
+
+    /**
+     * A tag parameter as text, empty when it is not a scalar.
+     */
+    private static function text(mixed $value): string
+    {
+        return is_scalar($value) ? (string) $value : '';
     }
 }

@@ -93,10 +93,10 @@ final class SignupController extends PublicPageController
         }
 
         /** @var list<string> $lists */
-        $lists = array_values(array_unique(array_map(strval(...), (array) $request->input('lists'))));
+        $lists = array_values(array_unique(array_filter((array) $request->input('lists'), is_string(...))));
         $name = $request->input('name');
         $signup = new PendingSignup(
-            trim((string) $request->input('email')),
+            $request->string('email')->trim()->value(),
             is_string($name) ? trim($name) : '',
             $lists,
             $site,
@@ -105,12 +105,16 @@ final class SignupController extends PublicPageController
             Carbon::now()->toIso8601String(),
         );
 
-        // Mail the confirmation email. A failure is logged by its class only: a mail transport's
-        // message can quote the recipient, and a log line is a stored copy of the address
+        // Compile the confirmation email outside the mail guard, so a configuration error is
+        // reported as itself rather than as a failed send
+        $mail = $confirmation->mail($signup);
+
+        // Mail it. A failure is logged by its class only: a mail transport's message can quote
+        // the recipient, and a log line is a stored copy of the address
         try {
-            Mail::to($signup->email)->send($confirmation->mail($signup));
-        } catch (Throwable $exception) {
-            Log::error('A signup confirmation email could not be sent.', ['site' => $site, 'lists' => $lists, 'exception' => $exception::class]);
+            Mail::to($signup->email)->send($mail);
+        } catch (Throwable $throwable) {
+            Log::error('A signup confirmation email could not be sent.', ['site' => $site, 'lists' => $lists, 'exception' => $throwable::class]);
 
             return $this->message($site, 'We could not send the email', ['Something went wrong sending your confirmation email. Try again later.'], 503);
         }
@@ -128,14 +132,14 @@ final class SignupController extends PublicPageController
     {
         try {
             $signup = PendingSignup::fromArray($this->signed->open(SignedLinks::CONFIRM, $request->query('token')));
-        } catch (InvalidLink $link) {
-            return $this->refused($link);
+        } catch (InvalidLink $invalidLink) {
+            return $this->refused($invalidLink);
         } catch (InvalidArgumentException) {
             return $this->refused(InvalidLink::tampered());
         }
 
         return $this->page('confirm', $signup->site, [
-            'token' => (string) $request->query('token'),
+            'token' => $request->string('token')->value(),
             'lists' => $this->labels($signup->lists),
         ]);
     }
@@ -147,8 +151,8 @@ final class SignupController extends PublicPageController
     {
         try {
             $signup = PendingSignup::fromArray($this->signed->open(SignedLinks::CONFIRM, $request->input('token')));
-        } catch (InvalidLink $link) {
-            return $this->refused($link);
+        } catch (InvalidLink $invalidLink) {
+            return $this->refused($invalidLink);
         } catch (InvalidArgumentException) {
             return $this->refused(InvalidLink::tampered());
         }
@@ -175,8 +179,8 @@ final class SignupController extends PublicPageController
             foreach ($ids as $id) {
                 $sendy->subscribe($signup->email, $id, $signup->name, $fields, $signup->ip, $signup->source);
             }
-        } catch (SendyException $exception) {
-            Log::error('A confirmed signup could not be subscribed in Sendy.', ['site' => $signup->site, 'lists' => $lists, 'message' => $exception->getMessage()]);
+        } catch (SendyException $sendyException) {
+            Log::error('A confirmed signup could not be subscribed in Sendy.', ['site' => $signup->site, 'lists' => $lists, 'message' => $sendyException->getMessage()]);
 
             return $this->message($signup->site, 'We could not finish your signup', ['Something went wrong on our side. Use the link in your email again later.'], 502);
         }
@@ -194,8 +198,8 @@ final class SignupController extends PublicPageController
     {
         try {
             $data = $this->signed->open(SignedLinks::CANCEL, $request->query('token'));
-        } catch (InvalidLink $link) {
-            return $this->refused($link);
+        } catch (InvalidLink $invalidLink) {
+            return $this->refused($invalidLink);
         }
 
         return $this->message(is_string($data['site'] ?? null) ? $data['site'] : null, 'You will not be subscribed', ['Nothing more will be sent to your address. We did not keep it.']);
@@ -218,8 +222,9 @@ final class SignupController extends PublicPageController
     private static function siteHandle(mixed $handle): string
     {
         $site = is_string($handle) ? Sites::get($handle) : null;
+        $site = $site instanceof Site ? $site : Sites::default();
 
-        return $site instanceof Site ? $site->handle() : Sites::default()->handle();
+        return $site instanceof Site ? $site->handle() : 'default';
     }
 
     /**

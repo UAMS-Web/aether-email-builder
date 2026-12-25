@@ -4,8 +4,7 @@
 @section('content')
 <h1>Confirm your subscription</h1>
 <p>Confirm that you want to receive {{ implode(', ', $lists) }} at this address.</p>
-<form method="post" action="{{ route('aether-email-builder.signup.confirmed') }}">
-{{ csrf_field() }}
+<form method="post" action="{{ route('statamic.aether-email-builder.signup.confirmed') }}">
 <input type="hidden" name="token" value="{{ $token }}">
 <button type="submit">Confirm subscription</button>
 </form>

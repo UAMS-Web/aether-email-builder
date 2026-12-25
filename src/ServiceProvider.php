@@ -129,7 +129,7 @@ class ServiceProvider extends AddonServiceProvider
 
         // Read the signup settings once, and reach Sendy with them
         $this->app->singleton(SignupSettings::class, fn (): SignupSettings => SignupSettings::fromConfig(config('aether-email-builder.signup')));
-        $this->app->bind(SendyClient::class, function (Application $app): SendyClient {
+        $this->app->bind(function (Application $app): SendyClient {
             $settings = $app->make(SignupSettings::class);
 
             return new SendyClient($app->make(Factory::class), (string) $settings->sendyUrl, (string) $settings->apiKey);
