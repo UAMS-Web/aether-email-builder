@@ -16,6 +16,7 @@ use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
@@ -38,6 +39,7 @@ final readonly class CampaignCompiler
      * @param  BrandResolver  $brands  The sending sites' brand values.
      * @param  EmailPalette  $palette  The colors to use.
      * @param  string  $unsubscribe  The unsubscribe link placeholder the sending service fills in.
+     * @param  MergeTagRegistry  $mergeTags  The merge tags, which compile to placeholders.
      */
     public function __construct(
         private EmailCompiler $compiler,
@@ -45,6 +47,7 @@ final readonly class CampaignCompiler
         private BrandResolver $brands,
         private EmailPalette $palette,
         private string $unsubscribe,
+        private MergeTagRegistry $mergeTags,
     ) {}
 
     /**
@@ -138,11 +141,14 @@ final readonly class CampaignCompiler
             .$this->compiler->rows($source->template, $source->blocks, $this->palette)
             .$this->compiler->footer($source->brand, $this->unsubscribe, $this->palette);
 
+        // Compile each registered merge tag once, as the placeholder the send fills per recipient
+        $tags = $this->mergeTags->toPlaceholders(...);
+
         return new CompiledCampaign(
-            $source->subject,
-            $source->preheader,
-            $this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang),
-            PlainText::of($source->blocks, $source->brand, $this->unsubscribe),
+            $tags($source->subject),
+            $tags($source->preheader),
+            new CompiledEmail($tags($this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang)->html)),
+            $tags(PlainText::of($source->blocks, $source->brand, $this->unsubscribe)),
         );
     }
 

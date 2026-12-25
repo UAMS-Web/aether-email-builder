@@ -8,7 +8,9 @@ use Illuminate\Support\Arr;
 use Statamic\Fields\Field;
 use Statamic\Fieldtypes\Bard;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Rules\AllowedEmailSets;
+use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
 /**
@@ -65,7 +67,8 @@ class EmailContent extends Bard
     }
 
     /**
-     * The field's rules, with the refusal of a saved set its `allowed_sets` list leaves out.
+     * The field's rules, with the refusal of a saved set its `allowed_sets` list leaves out, and
+     * of a merge tag that is not registered.
      *
      * @return array<mixed>
      */
@@ -78,6 +81,9 @@ class EmailContent extends Bard
         if (is_array($allowed)) {
             $rules[] = new AllowedEmailSets(array_values(array_filter($allowed, is_string(...))));
         }
+
+        // Refuse a merge tag that is not registered, in any text of the value
+        $rules[] = new RegisteredMergeTags(app(MergeTagRegistry::class));
 
         return $rules;
     }

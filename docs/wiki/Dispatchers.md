@@ -26,7 +26,7 @@ The frozen send record, and nothing else. A dispatcher never reads the campaign 
 
 ## What a dispatcher must do
 
-- **Send the message unchanged.** The only change allowed is replacing the unsubscribe placeholder (`aether-email-builder.unsubscribe_placeholder`, `[unsubscribe]` by default) with the recipient's own unsubscribe link, when the service does not do that itself. Sendy does; the mailer dispatcher writes its own link.
+- **Send the message unchanged.** Two changes are allowed. The dispatcher fills the merge tag placeholders once per recipient with `MergeTagRegistry::fill()`, which gives a tag's fallback for a missing value and leaves no placeholder. It also replaces the unsubscribe placeholder (`aether-email-builder.unsubscribe_placeholder`, `[unsubscribe]` by default) with the recipient's own unsubscribe link, when the service does not do that itself. Sendy does; the mailer dispatcher writes its own link.
 - **Carry the unsubscribe headers.** Every message has `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058).
 - **Keep no subscriber.** A dispatcher stores no recipient address. The sending service, or the host's mail system, keeps the subscribers.
 
