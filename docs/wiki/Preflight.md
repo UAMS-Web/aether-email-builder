@@ -6,7 +6,15 @@ Preflight checks a campaign before it is sent, and its blockers stop the send. T
 
 The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image not marked decorative, heading order, subject, preheader and image-to-text hygiene, and the weight of each image picked from the container. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](https://github.com/UAMS-Web/aether-email-builder/blob/main/docs/specs/campaigns.md#preflight).
 
-Rules that encode one organization's policy, such as its brand, sender domains or health-privacy rules, belong to the host. A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
+Rules that encode one organization's policy belong to the host, in a pack it owns. The add-on ships none of them. For the first organization (the UAMS sites, `UAMS-Web/uams-statamic#2341`) they are:
+
+- its brand palette and lockups;
+- its approved sender domains;
+- the health-privacy notices a campaign must carry;
+- the nondiscrimination notices a campaign must carry;
+- the provenance of the lists a campaign goes to.
+
+A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
 
 ```php
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;

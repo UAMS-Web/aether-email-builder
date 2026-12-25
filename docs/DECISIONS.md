@@ -164,7 +164,7 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Why.** #12 chose rule packs: rules such as list provenance are logic rather than values, and one organization's policy does not belong in a public add-on. Turning a compile failure into a blocker keeps one place, the preflight result, where an editor learns why a campaign cannot be sent.
 
-**Rejected.** Configuration-only rules and institution-specific rules in the add-on, both per #12. Rules for contrast, body text size and tap target: the palette and the layout already guarantee them, so a rule could never fire.
+**Rejected.** Configuration only, with every rule in the add-on and the host setting values (#12): rules such as list provenance for health data are logic, not values, so they would still live in the add-on. All rules in the add-on, tuned for one institution (#12): it puts one organization's policy in a public repository and leaves the add-on unusable by anyone else. Rules for contrast, body text size and tap target: the palette and the layout already guarantee them, so a rule could never fire.
 
 **Companion.** The host's pack for the UAMS sites, UAMS-Web/uams-statamic#2341.
 
