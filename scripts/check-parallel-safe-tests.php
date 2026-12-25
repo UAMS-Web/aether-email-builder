@@ -85,7 +85,12 @@ declare(strict_types=1);
  *
  * @var array<string, array{rules: list<string>, reason: string}>
  */
-const ALLOWLIST = [];
+const ALLOWLIST = [
+    'tests/Integration/EmailImagesTest.php' => [
+        'rules' => ['A'],
+        'reason' => "Every Storage::fake() call fakes a disk named 'aeb-images-'.uniqid(), so each test gets its own storage/framework/testing/disks directory, and no other worker fakes or cleans it.",
+    ],
+];
 
 /**
  * The rules an {@see ALLOWLIST} row may name: the parallelism rules. Rule E is not
