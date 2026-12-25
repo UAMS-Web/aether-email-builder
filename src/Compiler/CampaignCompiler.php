@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 
 use InvalidArgumentException;
+use Statamic\Assets\Asset as AssetObject;
 use Statamic\Entries\Entry;
 use Statamic\Exceptions\BlueprintNotFoundException;
+use Statamic\Facades\Asset;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
 use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
@@ -181,10 +184,50 @@ final readonly class CampaignCompiler
             }
 
             /** @var array<string, mixed> $block */
-            $blocks[] = $block;
+            $blocks[] = self::imageUrl($index, $block);
             $index++;
         }
 
         return $blocks;
+    }
+
+    /**
+     * Give an image block that picked an asset the asset's public address as its URL.
+     *
+     * Without a usable container the image set has its URL field, and an asset a block kept
+     * from when it had one is left alone, so the URL the editor can see is the one compiled.
+     *
+     * @param  int  $index  The block's position, for the error.
+     * @param  array<string, mixed>  $block  The block, as saved.
+     * @return array<string, mixed> The block, with a `url` when it picked an asset.
+     *
+     * @throws InvalidArgumentException When the asset is not in the container, or the container has no public URL.
+     */
+    private static function imageUrl(int $index, array $block): array
+    {
+        // Leave a block that picked no asset, or one saved while the set had its URL field
+        $path = $block[EmailSets::IMAGE_ASSET] ?? null;
+        $path = is_array($path) ? ($path[0] ?? null) : $path;
+        if (($block['type'] ?? null) !== 'email_image' || ! is_string($path) || $path === '') {
+            return $block;
+        }
+
+        $container = app(EmailSets::class)->imageContainer();
+        if ($container === null) {
+            return $block;
+        }
+
+        // Find the asset in the container, and use its public address
+        $asset = Asset::find("{$container}::{$path}");
+        if (! $asset instanceof AssetObject) {
+            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}', which is not in the asset container '{$container}'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
+        }
+
+        $url = $asset->absoluteUrl();
+        if (! is_string($url) || $url === '') {
+            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
+        }
+
+        return [...$block, 'url' => $url];
     }
 }

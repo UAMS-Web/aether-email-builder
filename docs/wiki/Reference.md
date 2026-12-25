@@ -3,6 +3,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `email_blocks.disabled` | a list of email set handles | `[]` | Each listed set is not registered, so the Email Content field does not offer it. |
+| `email_blocks.image_container` | an asset container handle, or `null` | `null` | The container the image set picks from, in place of its image URL field; the compiled email uses the asset's public address. Since v0.2.0. |
 | `campaign_collection` | a collection handle | `campaigns` | The collection whose blueprints are the registered templates. |
 | `templates` | templates by handle, each with `label`, `layout`, `sets` and an optional `profile` | `[]` | Each is registered beside the add-on's `newsletter` template. |
 | `brand.default`, `brand.sites.<handle>` | `logo_url`, `logo_alt`, `parent_name`, `parent_logo_url`, `postal_address` (text or a list of lines), `notices` (paragraphs by template profile) | `[]` | The sending site's header and footer values; a site's entry overrides the defaults. Ignored when the host binds its own `BrandResolver`. |
