@@ -118,6 +118,28 @@ The add-on reads these brand values from the `brand` config. A host that keeps t
 
 A site with no postal address compiles with the address left out, and the preflight check blocks the campaign.
 
+## Merge tags
+
+A campaign greets each recipient by name with a merge tag, written in any text of its content as `{{ first_name }}` (the spaces are optional). The add-on registers two, both non-clinical:
+
+| Tag | Value | Fallback |
+| --- | --- | --- |
+| `{{ first_name }}` | The recipient's first name. | `there` |
+| `{{ site_name }}` | The name of the site the campaign is sent from. | `us` |
+
+Saving a campaign whose content uses a tag that is not registered fails, naming the tag and the field, so no email goes out with a tag nobody fills. Compiling turns each registered tag into one placeholder, `%%merge:first_name%%`, in the subject, preheader, HTML part and plain-text part of the frozen message. The send fills every placeholder once per recipient through `MergeTagRegistry::fill()`, escaping the value in the HTML part; a recipient with no value for a tag gets the tag's fallback, never an empty string. The preview, its downloads and a test send show each tag's sample value.
+
+A host adds a tag from its own provider's `boot()`, with a handle, a description, a sample and a fallback:
+
+```php
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTag;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
+
+app(MergeTagRegistry::class)->register(new MergeTag('department', "The recipient's department.", 'Cardiology', 'your department'));
+```
+
+The placeholders are the add-on's own, so neither the sending service nor Antlers reads them. Two links are the sending service's instead and pass through the compiler untouched: the footer's unsubscribe link, whose address is `unsubscribe_placeholder` (`[unsubscribe]`, Sendy's), and a view-in-browser link, for which the add-on writes no placeholder; Sendy's `[webversion]`, written in a campaign's text, reaches Sendy as written.
+
 ## Preflight
 
 `UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.

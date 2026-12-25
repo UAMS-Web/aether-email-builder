@@ -18,6 +18,7 @@ use Statamic\Facades\User as Users;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Mail\TestCampaignMail;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
@@ -161,9 +162,10 @@ final class SendTestEmail extends Action
             throw new RuntimeException(__('You have sent :count test emails this hour. Try again in :minutes minutes.', ['count' => self::perHour(), 'minutes' => max(1, $minutes)]));
         }
 
-        // Compile the campaign as saved; one that does not compile says why on its preview page
+        // Compile the campaign as saved, with each merge tag's sample value; one that does not
+        // compile says why on its preview page
         try {
-            $compiled = app(CampaignCompiler::class)->compile($entry);
+            $compiled = app(MergeTagRegistry::class)->fillSamples(app(CampaignCompiler::class)->compile($entry));
         } catch (InvalidArgumentException $invalidArgumentException) {
             throw new RuntimeException(__('The campaign does not compile, so no test was sent: :reason', ['reason' => $invalidArgumentException->getMessage()]), previous: $invalidArgumentException);
         }
