@@ -152,6 +152,7 @@ it('refuses a changed, expired or misused preference or unsubscribe link with a 
 });
 
 it('renders a form posting the lists, the site, the page and an empty honeypot', function (): void {
+    session()->regenerateToken();
     $html = (string) Antlers::parse('{{ campaigns:form lists="news|events" button="Join" }}');
 
     expect($html)->toContain('action="'.route('statamic.aether-email-builder.signup.submit').'"')
@@ -168,6 +169,7 @@ it('refuses a form naming no list, or a list not on the allow-list', function (s
 ]);
 
 it('keeps the form token fresh on a statically cached page, as Statamic does for its own forms', function (): void {
+    session()->regenerateToken();
     $html = (string) Antlers::parse('{{ campaigns:form lists="news" }}');
     $replacer = new CsrfTokenReplacer;
 

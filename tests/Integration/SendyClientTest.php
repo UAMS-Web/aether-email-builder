@@ -21,6 +21,9 @@ use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
  */
 function sendyAnswering(string $body, int $status = 200): SendyClient
 {
+    // A fresh factory per answer: `Http::fake()` adds stubs behind the earlier ones, so a second
+    // answer faked on the same factory would never be the one returned
+    Http::swap(new Factory);
     Http::fake(['*' => Http::response($body, $status)]);
 
     return new SendyClient(app(Factory::class), 'https://sendy.example.test', 'key');

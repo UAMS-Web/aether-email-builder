@@ -12,6 +12,7 @@ use Statamic\Facades\Blueprint;
 use Statamic\Facades\Permission;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
+use Statamic\Tags\Tags;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
@@ -24,6 +25,7 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
+use UAMSWeb\Aether\EmailBuilder\Tags\Campaigns;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
@@ -74,6 +76,15 @@ class ServiceProvider extends AddonServiceProvider
     protected $actions = [
         PreviewCampaign::class,
         SendTestEmail::class,
+    ];
+
+    /**
+     * The Antlers tags: `{{ campaigns:form }}`, the public signup form.
+     *
+     * @var list<class-string<Tags>>
+     */
+    protected $tags = [
+        Campaigns::class,
     ];
 
     /**
