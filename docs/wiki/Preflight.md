@@ -1,0 +1,37 @@
+# Preflight
+
+Preflight checks a campaign before it is sent, and its blockers stop the send. This page covers what a check returns, the add-on's own rules, and how a host adds a rule of its own.
+
+`UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.
+
+The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image not marked decorative, heading order, subject, preheader and image-to-text hygiene, and the weight of each image picked from the container. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](https://github.com/UAMS-Web/aether-email-builder/blob/main/docs/specs/campaigns.md#preflight).
+
+Rules that encode one organization's policy, such as its brand, sender domains or health-privacy rules, belong to the host. A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
+
+```php
+use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
+
+final class NoPatientTemplateWithoutNotice implements PreflightRule
+{
+    public function check(PreflightCampaign $campaign): array
+    {
+        return $campaign->profile() === 'patient' && $campaign->source->brand->notices === []
+            ? [Finding::blocker('example.patient_notice', 'Add the nondiscrimination notice to the patient profile.', '45 CFR 92.10')]
+            : [];
+    }
+}
+
+// In the host's service provider
+public function boot(): void
+{
+    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice);
+}
+```
+
+## Reference
+
+- [Reference](Reference.md): the `preflight` limits.
+- [Dispatchers](Dispatchers.md): the gate a dispatcher runs behind.

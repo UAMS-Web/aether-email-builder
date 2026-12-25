@@ -1,0 +1,43 @@
+# Email sets
+
+The blocks a campaign is built from. This page covers the sets the add-on registers, the image set and its asset container, overriding a set's view, and turning a set off. Since v0.1.0; the asset container and the **Decorative** toggle since v0.2.0.
+
+The add-on registers six email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
+
+Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
+
+The image set takes the address of a hosted image, its alternative text, and a **Decorative** toggle. A decorative image adds nothing a reader needs: its alternative text is written empty on purpose, so screen readers skip it, and the text part leaves it out. Any other image needs alternative text to save.
+
+To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler sends each image at the width it is shown at:
+
+- The image must be a JPEG, PNG or GIF; any other file, an SVG included, is refused at save.
+- A JPEG or PNG is resized by Glide to the content column's 536 pixels, or its own width when narrower, with a 2x source (`srcset`) for high-density screens when the image is wide enough to give one. Both addresses are under the sending site's address.
+- A GIF is sent as uploaded from the container's public URL, since resizing keeps only an animated GIF's first frame, so a container holding GIFs needs public URLs.
+- The image carries `width`, `height` and `border="0"` attributes, which Outlook reads, and a style that keeps its shape on a narrow screen. An image given by URL has no known height, so only its width is written.
+
+- The URL field stays when no container is named, because on a host with more than one container an asset field naming none cannot load, and with it the whole email content field.
+- A setting that names no existing container also keeps the URL field, and is logged once as a warning naming the value.
+- The swap is made each time the field loads; the fieldset itself keeps its URL field, so a host's own version of it keeps its other fields, and saving it in the Control Panel saves no asset field.
+- Every image needs an asset from the container to save, so one saved with a URL before the container was named is picked again; until then it still compiles from its URL. An asset from another container is refused at save, naming it.
+- A campaign whose image is no longer in the container is refused when it is compiled, naming the image and the setting.
+
+```php
+// config/aether-email-builder.php
+'email_blocks' => [
+    'image_container' => 'email_images',
+],
+```
+
+To turn a set off, list its handle in the published config. A handle listed in the page builder's `aether-page-builder.sets.disabled` list is turned off here too, because the registry applies that list to every instance:
+
+```php
+// config/aether-email-builder.php
+'email_blocks' => [
+    'disabled' => ['email_spacer'],
+],
+```
+
+## Reference
+
+- [Reference](Reference.md): the `email_blocks` settings.
+- [Email templates](Email-templates.md): which sets each template allows.
