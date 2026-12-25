@@ -23,6 +23,8 @@
         { "filename": "tests/Integration/EmailCompilerTest.php", "words": ["roundrect"] },
         // An email testing service the rendering decision prices, a name that cannot be reworded.
         { "filename": "docs/DECISIONS.md", "words": ["Mailosaur"] },
+        // Sendy's `[webversion]` tag, the view-in-browser placeholder the merge tag docs name, a name that cannot be reworded.
+        { "filename": "{README.md,docs/wiki/Reference.md}", "words": ["webversion"] },
         // Statamic's `resources/fieldsets` directory, a path the release check's `git diff` names.
         { "filename": "docs/DEVELOPMENT.md", "words": ["fieldsets"] }
     ],
