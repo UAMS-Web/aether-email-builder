@@ -9,6 +9,7 @@ use Illuminate\Http\Client\Factory;
 use InvalidArgumentException;
 use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
+use Statamic\Facades\Collection;
 use Statamic\Facades\Permission;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
@@ -189,6 +190,18 @@ class ServiceProvider extends AddonServiceProvider
                 $templates->register($handle, $template['label'], $template['layout'], $sets, $template['profile']);
             }
         }
+
+        // Offer the email, its text part and its preflight result beside the entry in live preview,
+        // which Statamic shows only for a collection with a route
+        $action = config('statamic.routes.action', '!');
+        $action = trim(is_string($action) ? $action : '!', '/');
+
+        $prefix = ($action === '' ? '' : '/'.$action).'/aether-email-builder/preview/';
+        Collection::addPreviewTargets(self::campaignCollection(), [
+            ['label' => 'Email', 'format' => $prefix.'email', 'refresh' => true],
+            ['label' => 'Plain text', 'format' => $prefix.'text', 'refresh' => true],
+            ['label' => 'Preflight', 'format' => $prefix.'preflight', 'refresh' => true],
+        ]);
 
         // Serve the written blueprints as the campaign collection's
         $directory = self::templateBlueprintDirectory();

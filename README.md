@@ -198,7 +198,17 @@ A toolbar above the email chooses what it shows. Each choice is a link, so the t
 - **Color scheme**: light or dark. The frame shows the scheme chosen whatever the viewer's own setting, by turning the email's dark-mode styles on or off;
 - **Download**: the compiled HTML and the plain-text part as files named from the campaign's slug (`spring-news.html`, `spring-news.txt`, or `campaign` when there is no slug), offered whatever the preflight result. Each file is stamped as a preview so it cannot go out as the campaign without the preflight gate: the HTML carries a preview banner like the test send's, the text starts with a preview notice, and both carry the sample unsubscribe address (`https://unsubscribe.example.invalid/test`) in place of the placeholder. The dark-mode styles are left to the reader's client.
 
-A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached, in a frame whose sandbox allows nothing. The page shows the campaign as last saved; showing edits before they are saved is #40.
+A campaign that does not compile shows only its preflight result, which says why. The page is at `cp/aether-email-builder/campaigns/{id}/preview` and needs no route on the campaign collection. Only a user who may view the entry can open it. The framed email is served with a content security policy that runs no script, sends no referrer, and is never cached, in a frame whose sandbox allows nothing. The page shows the campaign as last saved.
+
+### Live preview
+
+Where the host gives the campaign collection a route, Statamic's live preview shows a campaign beside the editor as it is typed, unsaved changes included, and the add-on adds three targets to it:
+
+- **Email**: the compiled HTML part, each merge tag showing its sample value;
+- **Plain text**: the plain-text part, the same way;
+- **Preflight**: every blocker and warning, with its rule and authority. A campaign that does not compile shows this in place of the email or text.
+
+Statamic offers live preview only for a collection with a route, so without one the targets never appear and the preview page above is the preview. The targets are at `/!/aether-email-builder/preview/{email,text,preflight}`, under Statamic's action route prefix, and answer only the live preview token the Control Panel adds to their address, for an entry of the campaign collection. That token is a bearer token, valid for an hour after the editor's last change, as for Statamic's own live preview. Each target is served with the framed email's content security policy (with no `frame-ancestors`, since the Control Panel framing it may be on another origin), sends no referrer, is never cached, and starts no session, so the token in its address is stored nowhere.
 
 ## Test send
 
