@@ -219,3 +219,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Subscribing to a Sendy double opt-in list at submission: Sendy then sends its own confirmation email, which the compiler and its guardrails never touch, and the guarantee that no unconfirmed address is sent to would depend on each list's settings in Sendy.
 
 **Residual.** The address sits encrypted inside the emailed link until the link expires.
+
+## 2026-12-25: The Sendy dispatcher hands merge tags to Sendy, and names its campaign by the send record (#18)
+
+**Decision.** `SendyDispatcher` turns each merge placeholder whose tag `sending.sendy_merge_fields` maps to a Sendy field into Sendy's tag for that field with the tag's fallback (`[FirstName,fallback=there]`), and fills each other tag once, from values frozen with the send or the tag's fallback. It titles the Sendy campaign `<title> [send <record>]` and returns that title as the send's reference. Aggregate-only tracking is Sendy's anonymous tracking (`2`).
+
+**Why.** The add-on stores no subscriber, so it cannot fill a value per recipient for a list send: Sendy, which holds the subscribers, must. Sendy's create answer carries no campaign ID, so the title is the only handle by which a person finds the send in Sendy.
+
+**Rejected.** Filling every tag with its fallback before handing the campaign to Sendy: every recipient would be greeted as `there`. Requiring a host to map every tag: a tag such as `site_name` has one value for the whole send and needs no Sendy field.
+
+**Residual.** Sendy adds the unsubscribe headers itself and its API sets none, so a test cannot show that a Sendy send carries `List-Unsubscribe` and `List-Unsubscribe-Post`; only a real send can.

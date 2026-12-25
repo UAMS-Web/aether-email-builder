@@ -167,4 +167,24 @@ return [
 
     ],
 
+    // Sending a campaign to its lists, once it has passed preflight and been approved. The
+    // Sendy installation is the one `signup` names.
+    'sending' => [
+
+        // The dispatcher that hands a frozen send to the sending service: `sendy`, or `log`,
+        // which writes each send to the log and sends nothing. A host may bind its own
+        // `CampaignDispatcher` instead, which takes precedence over this.
+        'dispatcher' => env('AETHER_EMAIL_BUILDER_DISPATCHER', 'sendy'),
+
+        // The Sendy field each per-recipient merge tag reads, by tag handle, named by its
+        // personalization tag, such as `'first_name' => 'FirstName'`. Each must exist on the
+        // lists in Sendy. A tag not listed here is the same for every recipient, so it is filled
+        // once when the send is frozen, or gets its fallback.
+        'sendy_merge_fields' => [],
+
+        // The timezone a scheduled send's time is given to Sendy in.
+        'sendy_timezone' => env('AETHER_EMAIL_BUILDER_SENDY_TIMEZONE', 'America/Chicago'),
+
+    ],
+
 ];
