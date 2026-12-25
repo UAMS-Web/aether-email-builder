@@ -114,7 +114,10 @@ final readonly class Links implements PreflightRule
      */
     private function unpublished(PreflightCampaign $campaign): array
     {
-        $nodes = $campaign->entry?->value(TemplateBlueprints::CONTENT_FIELD);
+        // Read the content as the editor holds it in live preview, where it is a supplement, else as saved
+        $entry = $campaign->entry;
+        $field = TemplateBlueprints::CONTENT_FIELD;
+        $nodes = $entry?->hasSupplement($field) ? $entry->getSupplement($field) : $entry?->value($field);
         if (! is_array($nodes)) {
             return [];
         }
