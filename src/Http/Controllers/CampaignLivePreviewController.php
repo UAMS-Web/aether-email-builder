@@ -43,8 +43,8 @@ final class CampaignLivePreviewController
     /**
      * The content security policy of every target: no scripts, forms or frames, and images and inline styles only.
      *
-     * It sets no `frame-ancestors`, as Statamic's own live preview sets none: the
-     * Control Panel that frames a target may be on another origin than the site.
+     * It sets no `frame-ancestors`, because the Control Panel that frames a target
+     * may be on another origin than the site.
      */
     private const string POLICY = "default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 

@@ -7,6 +7,9 @@ use Statamic\Contracts\Tokens\Token as TokenContract;
 use Statamic\CP\LivePreview;
 use Statamic\Entries\Collection as CollectionObject;
 use Statamic\Entries\Entry as EntryObject;
+use Statamic\Facades\Blink;
+use Statamic\Facades\Collection as Collections;
+use Statamic\Facades\Entry;
 use Statamic\Facades\Token;
 use Statamic\Tokens\Handlers\LivePreview as LivePreviewHandler;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
@@ -96,7 +99,8 @@ it('offers the email, its text part and its preflight result as preview targets 
     ]);
 });
 
-it('offers live preview only where the campaign collection has a route, leaving the preview page as the preview elsewhere', function (): void {
+it('leaves the preview page as the preview where the collection has no route, where Statamic offers no live preview', function (): void {
+    previewAsSuper();
     $entry = previewEntry(previewData());
     $collection = $entry->collection();
     if (! $collection instanceof CollectionObject) {
@@ -104,6 +108,7 @@ it('offers live preview only where the campaign collection has a route, leaving 
     }
 
     $without = $entry->livePreviewUrl();
+    $this->get(previewUrl($entry))->assertOk();
     $collection->routes('/campaigns/{slug}');
     $entry->slug('spring');
 
@@ -232,4 +237,38 @@ it('leaves out an empty action route prefix rather than writing a protocol-relat
 
 it('makes live preview tokens with the live preview handler, as the targets require', function (): void {
     expect(livePreviewToken(previewEntry(previewData()))->handler())->toBe(LivePreviewHandler::class);
+});
+
+it('checks the rich-text links the editor holds, not the saved ones, on the preflight target', function (): void {
+    $pages = Collections::make('pages');
+    Blink::put('collection-pages', $pages);
+    $draft = Entry::make();
+    if (! $draft instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $draft->id('aeb-live-draft');
+    $draft->collection($pages);
+    $draft->published(false);
+    $draft->data(['title' => 'Clinic hours']);
+    Entry::partialMock()->shouldReceive('find')->with('aeb-live-draft')->andReturn($draft);
+    $linked = [['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'statamic://entry::aeb-live-draft']]], 'text' => 'the clinic hours']]]];
+    $plain = previewData()['email_builder'];
+    $blocker = e("Block 0's rich text links to the entry 'Clinic hours', which is draft.");
+
+    $added = previewEntry(previewData());
+    $added->setSupplement('email_builder', $linked);
+
+    $removed = previewEntry(['email_builder' => $linked] + previewData());
+    $removed->setSupplement('email_builder', $plain);
+
+    expect($this->get(livePreviewUrl('preflight', livePreviewToken($added)))->getContent())->toContain($blocker)
+        ->and($this->get(livePreviewUrl('preflight', livePreviewToken($removed)))->getContent())->not->toContain('which is draft');
+});
+
+it('leaves out an action route prefix set to null, as Statamic groups the routes under none', function (): void {
+    config(['statamic.routes.action' => null]);
+    new ServiceProvider(app())->bootAddon();
+
+    expect(livePreviewTargets(previewEntry(previewData()))['Email'] ?? null)->toBe('/aether-email-builder/preview/email');
 });

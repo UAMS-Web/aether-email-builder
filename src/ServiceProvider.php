@@ -193,8 +193,9 @@ class ServiceProvider extends AddonServiceProvider
 
         // Offer the email, its text part and its preflight result beside the entry in live preview,
         // which Statamic shows only for a collection with a route
+        // Statamic groups its action routes under this prefix as set, so null or an empty one means none
         $action = config('statamic.routes.action', '!');
-        $action = trim(is_string($action) ? $action : '!', '/');
+        $action = trim(is_string($action) ? $action : '', '/');
 
         $prefix = ($action === '' ? '' : '/'.$action).'/aether-email-builder/preview/';
         Collection::addPreviewTargets(self::campaignCollection(), [
