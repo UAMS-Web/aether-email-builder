@@ -13,6 +13,8 @@ use Statamic\Fields\Values;
 use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Links\LinkPass;
+use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
@@ -95,6 +97,17 @@ final readonly class CampaignCompiler
         $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
         $lang = $site->lang();
 
+        // Resolve links against the site, and tag them with the campaign's UTM values or the configured defaults
+        $defaults = LinkSettings::defaults(config('aether-email-builder.links'));
+        $slug = $entry->slug();
+        $campaignHandle = $text('utm_campaign') !== '' ? $text('utm_campaign') : (is_string($slug) && $slug !== '' ? $slug : (is_string($id) ? $id : 'campaign'));
+        $absolute = $site->absoluteUrl();
+        $links = new LinkSettings(is_string($absolute) ? $absolute : null, [
+            'utm_source' => $text('utm_source') !== '' ? $text('utm_source') : $defaults['utm_source'],
+            'utm_medium' => $text('utm_medium') !== '' ? $text('utm_medium') : $defaults['utm_medium'],
+            'utm_campaign' => $campaignHandle,
+        ]);
+
         return new CampaignSource(
             $template,
             self::blocks($content instanceof Value ? $content->value() : $content),
@@ -102,6 +115,7 @@ final readonly class CampaignCompiler
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),
             is_string($lang) ? $lang : 'en',
+            $links,
         );
     }
 
@@ -131,15 +145,17 @@ final readonly class CampaignCompiler
      */
     public function compileSource(CampaignSource $source): CompiledCampaign
     {
+        // Make every link absolute and tagged once, so the HTML and text parts carry the same addresses
+        $blocks = LinkPass::apply($source->blocks, $source->links);
         $rows = $this->compiler->header($source->brand, $this->palette)
-            .$this->compiler->rows($source->template, $source->blocks, $this->palette)
+            .$this->compiler->rows($source->template, $blocks, $this->palette)
             .$this->compiler->footer($source->brand, $this->unsubscribe, $this->palette);
 
         return new CompiledCampaign(
             $source->subject,
             $source->preheader,
             $this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang),
-            PlainText::of($source->blocks, $source->brand, $this->unsubscribe),
+            PlainText::of($blocks, $source->brand, $this->unsubscribe),
         );
     }
 

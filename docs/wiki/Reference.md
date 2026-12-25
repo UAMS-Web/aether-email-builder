@@ -7,6 +7,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | `templates` | templates by handle, each with `label`, `layout`, `sets` and an optional `profile` | `[]` | Each is registered beside the add-on's `newsletter` template. |
 | `brand.default`, `brand.sites.<handle>` | `logo_url`, `logo_alt`, `parent_name`, `parent_logo_url`, `postal_address` (text or a list of lines), `notices` (paragraphs by template profile) | `[]` | The sending site's header and footer values; a site's entry overrides the defaults. Ignored when the host binds its own `BrandResolver`. |
 | `unsubscribe_placeholder` | text | `[unsubscribe]` | The address of the footer's unsubscribe link, which the sending service replaces with each recipient's link. |
+| `links` | `utm_source` and `utm_medium`, each text | `newsletter`, `email` | The UTM values a campaign's web links carry when its **Campaign tracking** fields are blank; `utm_campaign` falls back to the campaign's slug. Since v0.2.0. |
 | `preflight` | array | `subject_max_length` 60, `preheader_max_length` 100, `words_per_image` 50 | The limits the generic preflight rules warn at, each a positive whole number. |
 | `palette.light`, `palette.dark` | colors by token (`background`, `surface`, `text`, `heading`, `link`, `button`, `button_text`, `divider`), each `#rrggbb` | `[]` | Overrides the compiled email's colors in each mode; a text pair below 4.5:1 contrast is refused. |
 | `test_send` | `max_recipients` and `per_hour`, each a positive whole number | `max_recipients` 5, `per_hour` 10 | The most addresses one test send goes to, and the most test sends one user may make in an hour. Since v0.2.0. |
@@ -28,6 +29,10 @@ The `EmailTemplateRegistry` holds the templates, each with a handle, a label, a 
 `php artisan aether-email-builder:templates` prints each template's handle, label, layout view, allowed sets and profile.
 
 On Statamic before 6.45.0, the campaign blueprints load only with the patch `statamic-blueprint-namespace-slash.patch` from `uams-web/patches-statamic-cms` applied.
+
+## Campaign links
+
+Compiling a campaign makes every relative and entry link absolute on the sending site, and adds the campaign's UTM values to every web link, in both the HTML and text parts (since v0.2.0). A campaign's **Campaign tracking** fields set `utm_source`, `utm_medium` and `utm_campaign`; a blank field uses the `links` config, or the campaign's slug for `utm_campaign`. A button's **Campaign tracking** toggle turns them off for that button. Preflight blocks a link with no address, a script address, a relative or malformed address, a per-recipient value, and a link to an unpublished entry, and warns on an `http:` link and on text such as "click here". A message needs exactly one unsubscribe link in each part.
 
 ## Campaign preview
 

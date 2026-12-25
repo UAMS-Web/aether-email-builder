@@ -80,6 +80,8 @@ final readonly class GenericRules implements RulePack
         return [
             new PostalAddress,
             new Unsubscribe,
+            new Links,
+            new LinkText,
             new AltText,
             new HeadingOrder,
             new SubjectLine($this->subjectMaxLength),

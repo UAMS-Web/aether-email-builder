@@ -15,3 +15,10 @@ fields:
       input_type: url
       validate:
         - required
+  -
+    handle: track
+    field:
+      type: toggle
+      display: Campaign tracking
+      instructions: 'Add the campaign''s UTM values to this link. Turn off for a link whose site must not see them.'
+      default: true
