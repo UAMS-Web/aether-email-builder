@@ -136,3 +136,14 @@ it('offers the preview action on one campaign, to a user who may view it, and op
         ->and($action->redirect(collect([$entry]), []))->toBe(previewUrl($entry))
         ->and($action->toArray()['confirm'])->toBeFalse();
 });
+
+it('shows each merge tag with its sample value in the framed email and the subject, never the placeholder', function (): void {
+    previewAsSuper();
+    $entry = previewEntry([...previewData(), 'subject' => 'For {{ first_name }}', 'email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Hello {{ first_name }} from {{ site_name }}']]]]]);
+
+    $email = (string) $this->get(previewUrl($entry, '/email'))->assertOk()->getContent();
+    $page = (string) $this->get(previewUrl($entry))->assertOk()->getContent();
+
+    expect($email)->toContain('Hello Alex from UAMS Health')->toContain('<title>For Alex</title>')->not->toContain('%%merge:')
+        ->and($page)->toContain('<strong>Subject:</strong> For Alex')->not->toContain('%%merge:');
+});
