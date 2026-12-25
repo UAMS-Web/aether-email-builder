@@ -8,7 +8,7 @@ This is the companion #17 asks for. It describes what a campaign holds, what com
 - **One blueprint per template.** Each registered email template is a blueprint of the collection. Its fields are `title` (required, for the Control Panel), `subject` (required, the subject line), `preheader` (the preview text after the subject) and `email_builder` (the content).
 - **Content.** `email_builder` is an `aether_email_content` field: rich text with the template's email sets. A save holding a set the template does not allow is refused, naming the set. The rich text offers bold, italic, links and lists only.
 - **No raw HTML.** There is no set that takes HTML, and the campaign stores no compiled HTML. The rich text's HTML is written by the editor, never typed.
-- **Images.** An image set needs an absolute `http` or `https` address and alternative text; a save without alternative text is refused.
+- **Images.** An image set needs an absolute `http` or `https` address, or an asset from the configured image container, and alternative text unless it is marked decorative; a save without either is refused. With a container configured, an asset from any other container, or a file that is not a JPEG, PNG or GIF, is refused at save.
 
 ## Compiler contract
 
@@ -28,7 +28,8 @@ Compiling refuses, with an `InvalidArgumentException` naming the problem:
 - an entry whose blueprint is not a registered template, or whose blueprint was removed;
 - a block that is not a set the template allows;
 - rich text holding an element other than a paragraph, line break, bold, italic, link or list, which content saved outside the editor could carry;
-- an image with no alternative text;
+- an image with no alternative text that is not marked decorative;
+- an image whose asset is no longer in the configured container, or a GIF or SVG whose container has no public URL;
 - a button address that is not absolute `http`, `https` or `mailto`, or an image or logo address that is not absolute `http` or `https`.
 
 ## Header and footer
@@ -52,7 +53,7 @@ A site with no postal address compiles with the address left out. Sending such a
 | Heading | Its text. |
 | Text | Its paragraphs. |
 | Button | `Label: address`, with the address as the link pass writes it. |
-| Image | Its alternative text in brackets. |
+| Image | Its alternative text in brackets; nothing for a decorative image. |
 | Divider | A line of ten hyphens. |
 | Spacer | Nothing. |
 
@@ -75,12 +76,13 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | `generic.links` | blocker | Each link, read as the link pass writes it, has an address; is not a `javascript:`, `vbscript:` or `data:` address; is an absolute https, `mailto:` or `tel:` address, an anchor or a sending-service placeholder; and carries no per-recipient value (a `[...]` tag, a merge placeholder or a `{{` tag). A rich-text link to an entry that is not published is blocked too. Each finding names the block. | RFC 3986 section 4.3; OWASP XSS Prevention Cheat Sheet; aggregate-only tracking (#18) |
 | `generic.links` | warning | A web link is HTTPS. | RFC 2818 |
 | `generic.link_text` | warning | Link and button text says where it goes: not empty, and not text such as "click here", "here" or "read more". | WCAG 2.1 SC 2.4.4, level A (Section 508, through WCAG 2.0) |
-| `generic.alt_text` | blocker | Every image block has alternative text, and no rich text holds an image; one finding per image block, and one per rich-text block holding images. | WCAG 2.1 SC 1.1.1, level A (Section 508, through WCAG 2.0) |
+| `generic.alt_text` | blocker | Every image block not marked decorative has alternative text, and no rich text holds an image; one finding per image block, and one per rich-text block holding images. | WCAG 2.1 SC 1.1.1, level A (Section 508, through WCAG 2.0) |
 | `generic.subject` | blocker | The subject is not blank, and does not start with `RE:`, `FW:` or `FWD:`. | CAN-SPAM Act, 15 U.S.C. 7704(a)(2), for the prefix |
 | `generic.subject` | warning | The subject is no longer than `subject_max_length` (60) characters, and not all capitals. | Email guardrail catalog (#16) |
 | `generic.preheader` | warning | The preheader is not blank, and no longer than `preheader_max_length` (100) characters. | Email guardrail catalog (#16) |
 | `generic.heading_order` | warning | No heading skips a level going down, such as a level 3 heading after a level 1, reading each level as the compiler renders it (level 2 when missing or not `h1` to `h3`). | WCAG 2.1 SC 1.3.1, level A |
 | `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
+| `generic.image_weight` | warning | Each image picked from the container is no heavier than `image_max_bytes` (1,000,000), or `animated_image_max_bytes` (1,000,000) for an animated GIF, by the size of its uploaded file; one finding per image, naming the asset and its size in bytes. A GIF is animated when it names the NETSCAPE2.0 looping extension or has more than one frame control block. A still image is resized before it is sent, so its uploaded size is an upper bound. An image given by URL is not checked. | Email guardrail catalog (#11) |
 
 Three items of the guardrail catalog hold by construction, so no rule checks them: text contrast (`EmailPalette` refuses a pair below 4.5:1 in either mode), the body text size (16px, fixed in the layout) and the button's tap target (fixed padding). Brand, sender-domain, health-privacy, nondiscrimination and list-provenance rules encode one organization's policy and belong in the host's pack (#12).
 

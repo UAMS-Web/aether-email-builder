@@ -143,8 +143,8 @@ it('blocks each image with no alternative text, and an image in rich text, even 
 
     expect(preflightFindings(preflightCheck($blocks)))->toBe([
         'campaign.compiles blocker: Block 3, an image, has no alternative text.',
-        'generic.alt_text blocker: Block 3, an image, has no alternative text. Describe what the image shows.',
-        'generic.alt_text blocker: Block 4, an image, has no alternative text. Describe what the image shows.',
+        'generic.alt_text blocker: Block 3, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.',
+        'generic.alt_text blocker: Block 4, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.',
         "generic.alt_text blocker: Block 5's rich text holds an image. Remove it and add the image as an image block with alternative text.",
     ]);
 });

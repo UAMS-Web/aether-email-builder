@@ -79,7 +79,7 @@ final class PlainText
             'email_heading' => $value('text'),
             'email_text' => (string) preg_replace('/\R\s*\R/', "\n\n", $value('text')),
             'email_button' => $value('label').': '.$value('url'),
-            'email_image' => '['.$value('alt').']',
+            'email_image' => ($block['decorative'] ?? false) === true ? '' : '['.$value('alt').']',
             'email_divider' => self::DIVIDER,
             default => '',
         };

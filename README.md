@@ -28,12 +28,19 @@ The add-on registers six email sets: `email_heading`, `email_text`, `email_butto
 
 Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
-The image set takes the address of a hosted image and its alternative text. To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler writes the asset's public address, so the container needs public URLs.
+The image set takes the address of a hosted image, its alternative text, and a **Decorative** toggle. A decorative image adds nothing a reader needs: its alternative text is written empty on purpose, so screen readers skip it, and the text part leaves it out. Any other image needs alternative text to save.
+
+To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler sends each image at the width it is shown at:
+
+- The image must be a JPEG, PNG or GIF; any other file, an SVG included, is refused at save.
+- A JPEG or PNG is resized by Glide to the content column's 536 pixels, or its own width when narrower, with a 2x source (`srcset`) for high-density screens when the image is wide enough to give one. Both addresses are under the sending site's address.
+- A GIF is sent as uploaded from the container's public URL, since resizing keeps only an animated GIF's first frame, so a container holding GIFs needs public URLs.
+- The image carries `width`, `height` and `border="0"` attributes, which Outlook reads, and a style that keeps its shape on a narrow screen. An image given by URL has no known height, so only its width is written.
 
 - The URL field stays when no container is named, because on a host with more than one container an asset field naming none cannot load, and with it the whole email content field.
 - A setting that names no existing container also keeps the URL field, and is logged once as a warning naming the value.
 - The swap is made each time the field loads; the fieldset itself keeps its URL field, so a host's own version of it keeps its other fields, and saving it in the Control Panel saves no asset field.
-- An image saved with a URL before the container was named still saves and compiles; a new image needs an asset.
+- Every image needs an asset from the container to save, so one saved with a URL before the container was named is picked again; until then it still compiles from its URL. An asset from another container is refused at save, naming it.
 - A campaign whose image is no longer in the container is refused when it is compiled, naming the image and the setting.
 
 ```php
@@ -91,7 +98,7 @@ On a site running a Statamic release before 6.45.0, the campaign collection's bl
 - the `color-scheme` and `supported-color-schemes` meta tags, and a `prefers-color-scheme: dark` block with the palette's dark values;
 - every light style written inline, so a client that strips the head keeps them; the head keeps the media queries and the `color-scheme` declaration.
 
-A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. An image must have alternative text, both when a campaign is saved and when it is compiled.
+A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. An image must have alternative text, both when a campaign is saved and when it is compiled, unless it is marked decorative.
 
 The palette has a light and a dark value for each token. A site overrides any of them in the config; a palette in which text, a heading or a link on the surface, or button text on the button, falls below a 4.5:1 contrast in either mode is refused:
 
@@ -167,7 +174,7 @@ The placeholders are the add-on's own, so neither the sending service nor Antler
 
 `UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.
 
-The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image, heading order, and subject, preheader and image-to-text hygiene. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
+The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image not marked decorative, heading order, subject, preheader and image-to-text hygiene, and the weight of each image picked from the container. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
 
 Rules that encode one organization's policy, such as its brand, sender domains or health-privacy rules, belong to the host. A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
 
