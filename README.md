@@ -131,6 +131,16 @@ The add-on reads these brand values from the `brand` config. A host that keeps t
 
 A site with no postal address compiles with the address left out, and the preflight check blocks the campaign.
 
+## Links
+
+Compiling a campaign runs one pass over its links before either part is written, so the HTML and plain-text parts carry the same addresses:
+
+- A relative link, and a link to an entry (which Bard writes as the entry's path), becomes an absolute address on the sending site.
+- Every web link gets the campaign's UTM values: `utm_source` and `utm_medium` from the campaign's **Campaign tracking** fields, or from the `links` config when they are blank (`newsletter` and `email`), and `utm_campaign` from its field or the campaign's slug. A link that already sets a UTM parameter keeps its own value. A button's **Campaign tracking** toggle turns them off for that button.
+- No per-recipient value is ever added. The sending service's placeholders, such as `[unsubscribe]`, anchors and `mailto:` and `tel:` links are left as they are.
+
+The `generic.links` preflight rule blocks a link with no address, a script address, an address that is not absolute https, `mailto:` or `tel:`, one carrying a per-recipient value, and a rich-text link to an entry that is not published, naming the block. It warns on an `http:` link. `generic.link_text` warns on link and button text such as "click here" that does not say where the link goes.
+
 ## Merge tags
 
 A campaign greets each recipient by name with a merge tag, written in any text of its content as `{{ first_name }}` (the spaces are optional). The add-on registers two, both non-clinical:
@@ -157,7 +167,7 @@ The placeholders are the add-on's own, so neither the sending service nor Antler
 
 `UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.
 
-The add-on's generic rules apply to any sender: a postal address, an unsubscribe link, alternative text on every image, heading order, and subject, preheader and image-to-text hygiene. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
+The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image, heading order, and subject, preheader and image-to-text hygiene. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
 
 Rules that encode one organization's policy, such as its brand, sender domains or health-privacy rules, belong to the host. A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
 

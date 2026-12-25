@@ -48,10 +48,10 @@ A site with no postal address compiles with the address left out. Sending such a
 
 | Block | Text |
 | --- | --- |
-| Rich text | Its text, each link followed by its address in parentheses, list items marked `- `. |
+| Rich text | Its text, each link followed by its address (absolute, with the campaign's UTM values) in parentheses, list items marked `- `. |
 | Heading | Its text. |
 | Text | Its paragraphs. |
-| Button | `Label: address`. |
+| Button | `Label: address`, with the address as the link pass writes it. |
 | Image | Its alternative text in brackets. |
 | Divider | A line of ten hyphens. |
 | Spacer | Nothing. |
@@ -71,7 +71,10 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | Rule | Severity | Checks | Authority |
 | --- | --- | --- | --- |
 | `generic.postal_address` | blocker | The sending site has a postal address, naming where to add one (the brand values' source) when it has none. | CAN-SPAM Act, 15 U.S.C. 7704(a)(5)(A)(iii) |
-| `generic.unsubscribe` | blocker | The compiled HTML part links to the unsubscribe placeholder, and the text part carries it. | CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii) |
+| `generic.unsubscribe` | blocker | The compiled HTML part links to the unsubscribe placeholder exactly once, and the text part carries it exactly once: a second is a content link sent to the placeholder. | CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii) |
+| `generic.links` | blocker | Each link, read as the link pass writes it, has an address; is not a `javascript:`, `vbscript:` or `data:` address; is an absolute https, `mailto:` or `tel:` address, an anchor or a sending-service placeholder; and carries no per-recipient value (a `[...]` tag, a merge placeholder or a `{{` tag). A rich-text link to an entry that is not published is blocked too. Each finding names the block. | RFC 3986 section 4.3; OWASP XSS Prevention Cheat Sheet; aggregate-only tracking (#18) |
+| `generic.links` | warning | A web link is HTTPS. | RFC 2818 |
+| `generic.link_text` | warning | Link and button text says where it goes: not empty, and not text such as "click here", "here" or "read more". | WCAG 2.1 SC 2.4.4, level A (Section 508, through WCAG 2.0) |
 | `generic.alt_text` | blocker | Every image block has alternative text, and no rich text holds an image; one finding per image block, and one per rich-text block holding images. | WCAG 2.1 SC 1.1.1, level A (Section 508, through WCAG 2.0) |
 | `generic.subject` | blocker | The subject is not blank, and does not start with `RE:`, `FW:` or `FWD:`. | CAN-SPAM Act, 15 U.S.C. 7704(a)(2), for the prefix |
 | `generic.subject` | warning | The subject is no longer than `subject_max_length` (60) characters, and not all capitals. | Email guardrail catalog (#16) |

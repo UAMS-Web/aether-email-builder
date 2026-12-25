@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Templates;
 
 use RuntimeException;
 use Statamic\Facades\YAML;
+use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
 use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
 
 /**
@@ -47,6 +48,9 @@ final class TemplateBlueprints
      */
     public static function contents(EmailTemplate $template, int $order): array
     {
+        // Show the UTM values a blank field falls back to
+        $utm = LinkSettings::defaults(config('aether-email-builder.links'));
+
         return [
             'title' => $template->label,
             'order' => $order,
@@ -64,6 +68,14 @@ final class TemplateBlueprints
                                 'allowed_sets' => $template->sets,
                                 'buttons' => self::TEXT_BUTTONS,
                             ]],
+                        ],
+                    ], [
+                        'display' => 'Campaign tracking',
+                        'instructions' => 'The UTM values added to every web link, so site analytics can count visits from this campaign. Leave one blank for the value shown. No per-recipient value is added.',
+                        'fields' => [
+                            ['handle' => 'utm_source', 'field' => ['type' => 'text', 'display' => 'UTM source', 'width' => 33, 'placeholder' => $utm['utm_source']]],
+                            ['handle' => 'utm_medium', 'field' => ['type' => 'text', 'display' => 'UTM medium', 'width' => 33, 'placeholder' => $utm['utm_medium']]],
+                            ['handle' => 'utm_campaign', 'field' => ['type' => 'text', 'display' => 'UTM campaign', 'width' => 33, 'placeholder' => 'The campaign slug']],
                         ],
                     ]],
                 ],
