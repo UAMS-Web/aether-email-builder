@@ -66,6 +66,8 @@ final readonly class PublicBrand
         Log::warning('The signup template is not registered, so the public signup pages carry the site name alone.', ['template' => $this->settings->template]);
         $name = $site->name();
 
-        return new BrandValues(is_string($name) ? $name : $site->handle());
+        $handle = $site->handle();
+
+        return new BrandValues(is_string($name) ? $name : (is_string($handle) ? $handle : ''));
     }
 }

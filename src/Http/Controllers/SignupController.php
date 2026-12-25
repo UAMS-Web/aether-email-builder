@@ -224,7 +224,9 @@ final class SignupController extends PublicPageController
         $site = is_string($handle) ? Sites::get($handle) : null;
         $site = $site instanceof Site ? $site : Sites::default();
 
-        return $site instanceof Site ? $site->handle() : 'default';
+        $resolved = $site instanceof Site ? $site->handle() : null;
+
+        return is_string($resolved) ? $resolved : 'default';
     }
 
     /**

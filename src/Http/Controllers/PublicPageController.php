@@ -33,8 +33,13 @@ abstract class PublicPageController
         $resolved = $this->brands->site($site);
         $lang = $resolved->lang();
 
-        /** @var view-string $name One of the add-on's own public page views. */
-        $name = 'aether-email-builder::public.'.$view;
+        /** @var view-string $name One of the add-on's own public page views, which a host may override but not remove. */
+        $name = match ($view) {
+            'confirm' => 'aether-email-builder::public.confirm',
+            'preferences' => 'aether-email-builder::public.preferences',
+            'unsubscribe' => 'aether-email-builder::public.unsubscribe',
+            default => 'aether-email-builder::public.message',
+        };
 
         return new Response(view($name, [
             ...$data,

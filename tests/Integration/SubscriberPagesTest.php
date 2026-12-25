@@ -66,7 +66,7 @@ it('refuses an unsubscribe link naming a list no longer configured, rather than 
     signupFakeSendy();
     $link = signupLinks()->unsubscribe('reader@example.org', 'default', ['news', 'retired']);
 
-    $this->post($link)->assertStatus(409)->assertSee('We could not unsubscribe you')->assertDontSee('You are unsubscribed');
+    $this->post($link)->assertStatus(409)->assertSee('We could not unsubscribe you')->assertSee('This link names a list we no longer have.');
 
     Http::assertNothingSent();
 });
