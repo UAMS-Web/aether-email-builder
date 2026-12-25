@@ -7,12 +7,15 @@ use Statamic\Entries\Entry as EntryObject;
 use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
+use Statamic\Facades\Site;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fields;
 use Statamic\Fields\Validator;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
+use Statamic\Sites\Site as SiteObject;
+use Statamic\Sites\Sites;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
@@ -82,6 +85,18 @@ function campaignEntry(array $data): EntryObject
     $entry->data($data);
 
     return $entry;
+}
+
+/**
+ * The handle of the current site.
+ */
+function campaignCurrentSite(): ?string
+{
+    $site = Site::current();
+
+    $handle = $site instanceof SiteObject ? $site->handle() : null;
+
+    return is_string($handle) ? $handle : null;
 }
 
 /**
@@ -308,6 +323,67 @@ it('reads the subject and preheader a localization inherits from its origin', fu
 
     expect($campaign->subject)->toBe('Spring news')
         ->and($campaign->preheader)->toBe('Clinic hours');
+});
+
+it("links an entry to its localization in the campaign's site, whatever site is current, and puts the current site back", function (string $current): void {
+    Site::setSites([
+        'en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US'],
+        'news' => ['name' => 'News', 'url' => 'https://b.example.org/', 'locale' => 'en_US'],
+    ]);
+    $linked = Mockery::mock(EntryObject::class);
+    foreach (['en', 'news'] as $handle) {
+        $localization = Mockery::mock(EntryObject::class);
+        $localization->shouldReceive('url')->andReturn("/{$handle}-clinic-hours");
+        $linked->shouldReceive('in')->with($handle)->andReturn($localization);
+    }
+    Entry::partialMock()->shouldReceive('find')->with('aeb-linked')->andReturn($linked);
+
+    $campaign = campaignEntry(['title' => 'Spring', 'email_builder' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'statamic://entry::aeb-linked']]], 'text' => 'the clinic hours']]],
+    ]]);
+    $campaign->locale('news');
+    Site::setCurrent($current);
+
+    $text = app(CampaignCompiler::class)->compile($campaign)->text;
+
+    expect($text)->toContain('https://b.example.org/news-clinic-hours?')->not->toContain('en-clinic-hours')
+        ->and(campaignCurrentSite())->toBe($current);
+})->with(['another site current' => 'en', "the campaign's site current" => 'news']);
+
+it("leaves a current site the request's address decides unpinned, when the campaign is on that site", function (): void {
+    Site::setSites([
+        'en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US'],
+        'news' => ['name' => 'News', 'url' => 'https://b.example.org/', 'locale' => 'en_US'],
+    ]);
+    $address = 'https://a.example.org/';
+    app(Sites::class)->resolveCurrentUrlUsing(function () use (&$address): string {
+        return $address;
+    });
+
+    app(CampaignCompiler::class)->compile(campaignEntry(['title' => 'Spring', 'email_builder' => campaignContent()]));
+
+    $address = 'https://b.example.org/';
+
+    expect(campaignCurrentSite())->toBe('news');
+});
+
+it('puts the current site back when reading the content throws', function (): void {
+    Site::setSites([
+        'en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US'],
+        'news' => ['name' => 'News', 'url' => 'https://b.example.org/', 'locale' => 'en_US'],
+    ]);
+    $linked = Mockery::mock(EntryObject::class);
+    $linked->shouldReceive('in')->andThrow(new RuntimeException('The linked entry could not be read.'));
+    Entry::partialMock()->shouldReceive('find')->with('aeb-linked')->andReturn($linked);
+
+    $campaign = campaignEntry(['title' => 'Spring', 'email_builder' => [
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'statamic://entry::aeb-linked']]], 'text' => 'the clinic hours']]],
+    ]]);
+    $campaign->locale('news');
+    Site::setCurrent('en');
+
+    expect(fn (): mixed => app(CampaignCompiler::class)->compile($campaign))->toThrow(RuntimeException::class, 'The linked entry could not be read.')
+        ->and(campaignCurrentSite())->toBe('en');
 });
 
 it('reads the content field into blocks, refusing a chunk that is not one', function (): void {
