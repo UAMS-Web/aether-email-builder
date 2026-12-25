@@ -34,7 +34,7 @@ return [
 
         // The handle of the asset container the image set picks from, or null for an image URL
         // field. Name one on a host with more than one container: Statamic cannot choose for an
-        // asset field that names none. The container needs public URLs, which reach the email.
+        // asset field that names none. A still image is resized through Glide; a GIF is sent from the container's public URL.
         'image_container' => null,
 
     ],

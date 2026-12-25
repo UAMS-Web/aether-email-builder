@@ -32,8 +32,9 @@ The image set takes the address of a hosted image, its alternative text, and a *
 
 To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler sends each image at the width it is shown at:
 
-- A still image is resized by Glide to the content column's 536 pixels, or its own width when narrower, with a 2x source (`srcset`) for high-density screens when the image is wide enough to give one. Both addresses are on the sending site's domain.
-- An animated GIF, or an SVG, is sent as uploaded from the container's public URL, since resizing keeps only a GIF's first frame, so such a container needs public URLs.
+- The image must be a JPEG, PNG or GIF; any other file, an SVG included, is refused at save.
+- A JPEG or PNG is resized by Glide to the content column's 536 pixels, or its own width when narrower, with a 2x source (`srcset`) for high-density screens when the image is wide enough to give one. Both addresses are under the sending site's address.
+- A GIF is sent as uploaded from the container's public URL, since resizing keeps only an animated GIF's first frame, so a container holding GIFs needs public URLs.
 - The image carries `width`, `height` and `border="0"` attributes, which Outlook reads, and a style that keeps its shape on a narrow screen. An image given by URL has no known height, so only its width is written.
 
 - The URL field stays when no container is named, because on a host with more than one container an asset field naming none cannot load, and with it the whole email content field.

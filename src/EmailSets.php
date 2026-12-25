@@ -171,7 +171,7 @@ final class EmailSets
         }
 
         // Copy the set's fields, putting the asset field where the URL field was
-        $asset = ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required', 'new \\'.ImageInContainer::class]]];
+        $asset = ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['bail', 'required', 'new \\'.ImageInContainer::class, 'mimes:jpg,jpeg,png,gif']]];
         $fields = [];
         foreach ($fieldset->fields()->all() as $handle => $field) {
             if ($field instanceof Field) {

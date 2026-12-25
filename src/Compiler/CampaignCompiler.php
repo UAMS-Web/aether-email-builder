@@ -10,7 +10,9 @@ use Statamic\Contracts\Imaging\ImageManipulator;
 use Statamic\Entries\Entry;
 use Statamic\Exceptions\BlueprintNotFoundException;
 use Statamic\Facades\Asset;
+use Statamic\Facades\Glide;
 use Statamic\Facades\Image;
+use Statamic\Facades\Site as Sites;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
@@ -192,8 +194,8 @@ final readonly class CampaignCompiler
      * Give an image block that picked an asset the address, size and 2x source it is sent with.
      *
      * A still image is resized by Glide to the width it is shown at, and to twice that for
-     * a high-density screen, on the sending site's domain. An animated GIF or an SVG is sent
-     * as uploaded, since resizing keeps only a GIF's first frame. The block also carries the
+     * a high-density screen, on the sending site's address. A GIF or an SVG is sent as
+     * uploaded, since resizing keeps only a GIF's first frame. The block also carries the
      * asset's size in bytes and whether it is animated, for the preflight weight rule.
      *
      * Without a usable container the image set has its URL field, and an asset a block kept
@@ -230,12 +232,12 @@ final readonly class CampaignCompiler
         $natural = is_numeric($asset->width()) ? (int) $asset->width() : 0;
         $naturalHeight = is_numeric($asset->height()) ? (int) $asset->height() : 0;
         $width = $natural > 0 ? min($natural, EmailCompiler::IMAGE_WIDTH) : EmailCompiler::IMAGE_WIDTH;
-        $height = $natural > 0 && $naturalHeight > 0 ? (int) round($naturalHeight * $width / $natural) : null;
+        $height = $natural > 0 && $naturalHeight > 0 && self::heightIsTrusted($asset) ? (int) round($naturalHeight * $width / $natural) : null;
         $animated = self::animated($asset);
         $size = $asset->size();
         $sized = [...$block, 'width' => $width, 'height' => $height, 'asset_bytes' => $size, 'asset_animated' => $animated, 'asset_id' => "{$container}::{$path}"];
 
-        // Send an animated GIF or an SVG as uploaded
+        // Send a GIF or an SVG as uploaded, since resizing keeps only a GIF's first frame
         if ($animated || in_array(strtolower((string) $asset->extension()), ['gif', 'svg'], true)) {
             $url = $asset->absoluteUrl();
             if (! is_string($url) || $url === '') {
@@ -275,14 +277,31 @@ final readonly class CampaignCompiler
 
         $contents = $asset->contents();
 
-        return is_string($contents) && preg_match_all('/\x21\xF9\x04.{4}\x00[\x2C\x21]/s', $contents) > 1;
+        // A looping GIF names the NETSCAPE2.0 extension; any other has a frame control block per frame
+        return is_string($contents) && (str_contains($contents, "\x21\xFF\x0B".'NETSCAPE2.0') || preg_match_all('/\x21\xF9\x04.{4}\x00[\x2C\x21]/s', $contents) > 1);
     }
 
     /**
-     * Join a relative address to the sending site's scheme and host.
+     * Whether an asset's stored height matches the image Glide sends.
      *
-     * Glide's route answers at the root of the app, so only the scheme and host of the
-     * site's address are used, never a site's subdirectory.
+     * Statamic swaps a rotated photo's width and height from its EXIF orientation only when
+     * PHP has the exif extension, while Glide always rotates it; without the extension a
+     * JPEG's height may be its width, so none is written and the client keeps its shape.
+     *
+     * @param  AssetObject  $asset  The asset.
+     */
+    private static function heightIsTrusted(AssetObject $asset): bool
+    {
+        return function_exists('exif_read_data') || ! in_array(strtolower((string) $asset->extension()), ['jpg', 'jpeg'], true);
+    }
+
+    /**
+     * Make a relative Glide address absolute on the sending site.
+     *
+     * Glide's route answers under every site's address and checks its signature against the
+     * path after the site that served it, so a routed address goes under the sending site's
+     * full address, with the current site's prefix the builder wrote taken off. A statically
+     * cached image is a file at the root of the app, so it gets only the scheme and host.
      *
      * @param  string  $url  The address, absolute or relative to the root.
      * @param  ?string  $origin  The sending site's address, or null for the app's URL.
@@ -294,6 +313,18 @@ final readonly class CampaignCompiler
         }
 
         $base = $origin ?? config('app.url');
+
+        // Glide's route answers under each site's address, and the builder wrote the current site's: swap in the sending site's
+        if (! Glide::isUsingHybridCaching() && ! Glide::shouldServeDirectly() && is_string($base)) {
+            $site = Sites::current();
+            $current = $site instanceof Site ? $site->absoluteUrl() : null;
+            $prefix = is_string($current) ? rtrim((string) parse_url($current, PHP_URL_PATH), '/') : '';
+            if ($prefix !== '' && str_starts_with($url, $prefix.'/')) {
+                $url = substr($url, strlen($prefix));
+            }
+
+            return rtrim($base, '/').'/'.ltrim($url, '/');
+        }
         $parts = is_string($base) ? parse_url($base) : false;
         $root = is_array($parts) && isset($parts['scheme'], $parts['host']) ? $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '') : '';
 

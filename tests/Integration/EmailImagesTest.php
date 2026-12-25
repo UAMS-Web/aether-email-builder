@@ -3,10 +3,21 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use League\Glide\Signatures\SignatureFactory;
 use Statamic\Assets\Asset as AssetObject;
 use Statamic\Assets\AssetContainer as ContainerObject;
+use Statamic\Auth\File\User as UserObject;
 use Statamic\Facades\Asset;
 use Statamic\Facades\AssetContainer;
+use Statamic\Facades\Config;
+use Statamic\Facades\Site;
+use Statamic\Facades\User;
+use Statamic\Fields\Blueprint;
+use Statamic\Fields\Fields;
+use Statamic\Fields\Validator as FieldsValidator;
+use Statamic\Sites\Site as SiteObject;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignSource;
@@ -138,11 +149,11 @@ function emailImageBlock(string $path): array
 it('resizes a wide image to the column width on the sending site, with a 2x source, and writes its size', function (): void {
     emailImagesContainer(['hero.png' => emailImagePng(1600, 800)]);
 
-    $block = CampaignCompiler::blocks([emailImageBlock('hero.png')], 'https://sender.example.org/news/')[0];
+    $block = CampaignCompiler::blocks([emailImageBlock('hero.png')], 'https://sender.example.org/')[0];
     $row = emailImageRow($block);
 
-    expect($block['url'])->toBeString()->toStartWith('https://sender.example.org/img/')->toContain('w=536')
-        ->and($block['srcset'])->toBeString()->toStartWith('https://sender.example.org/img/')->toContain('w=1072')
+    expect($block['url'])->toBeString()->toStartWith('https://sender.example.org/img/')->toContain('w=536')->toContain('fit=max')
+        ->and($block['srcset'])->toBeString()->toStartWith('https://sender.example.org/img/')->toContain('w=1072')->toContain('fit=max')
         ->and($block['width'])->toBe(536)
         ->and($block['height'])->toBe(268)
         ->and($row)->toContain('src="'.e(is_string($block['url']) ? $block['url'] : '').'"')
@@ -157,7 +168,7 @@ it('shows a narrow image at its own width, with no 2x source it cannot give', fu
 
     $block = CampaignCompiler::blocks([emailImageBlock('small.png')], 'https://sender.example.org')[0];
 
-    expect($block['url'])->toBeString()->toContain('w=200')
+    expect($block['url'])->toBeString()->toContain('w=200')->toContain('fit=max')
         ->and($block['srcset'])->toBeNull()
         ->and($block['width'])->toBe(200)
         ->and($block['height'])->toBe(100)
@@ -226,9 +237,9 @@ it('warns about an image heavier than its limit, naming the asset and its size, 
     };
 
     expect($findings($image(1000, false)))->toBe([])
-        ->and($findings($image(1001, false)))->toBe(["warning: Block 0, an image, uses 'email::photo.jpg', which is 1.0 KB, over the 1.0 KB limit. Use a smaller file, so the email loads quickly on a phone."])
+        ->and($findings($image(1001, false)))->toBe(["warning: Block 0, an image, uses 'email::photo.jpg', which is 1,001 bytes, over the 1,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and($findings($image(4000, true)))->toBe([])
-        ->and($findings($image(6000, true)))->toBe(["warning: Block 0, an animated image, uses 'email::photo.jpg', which is 5.9 KB, over the 4.9 KB limit. Use a smaller file, so the email loads quickly on a phone."])
+        ->and($findings($image(6000, true)))->toBe(["warning: Block 0, an animated image, uses 'email::photo.jpg', which is 6,000 bytes, over the 5,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and($findings(['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => 'A']))->toBe([]);
 });
 
@@ -236,6 +247,76 @@ it('reads the image limits from the preflight config, and refuses one that is no
     $pack = GenericRules::fromConfig(['image_max_bytes' => 10, 'animated_image_max_bytes' => 20]);
     $weight = array_values(array_filter($pack->rules(), fn (PreflightRule $rule): bool => $rule instanceof ImageWeight));
 
+    $heavy = ['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => 'A', 'asset_id' => 'email::a.png', 'asset_bytes' => 15, 'asset_animated' => false];
+    $campaign = new PreflightCampaign(new CampaignSource(emailImagesTemplate(), [$heavy, [...$heavy, 'asset_animated' => true]], new BrandValues(siteName: 'Example Health'), 'Subject'));
+
     expect($weight)->toHaveCount(1)
+        ->and(array_map(fn (Finding $finding): string => $finding->message, $weight[0]->check($campaign)))->toBe(["Block 0, an image, uses 'email::a.png', which is 15 bytes, over the 10 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and(fn (): GenericRules => GenericRules::fromConfig(['image_max_bytes' => 0]))->toThrow(InvalidArgumentException::class, '`aether-email-builder.preflight.image_max_bytes` config is not a positive whole number');
+});
+
+it('puts a resized image under the sending site, where its signature checks, when another site is current', function (): void {
+    Site::setSites([
+        'en' => ['name' => 'English', 'url' => 'https://a.example.org/en/', 'locale' => 'en_US'],
+        'news' => ['name' => 'News', 'url' => 'https://b.example.org/news/', 'locale' => 'en_US'],
+    ]);
+    emailImagesContainer(['hero.png' => emailImagePng(1600, 800)]);
+    $news = Site::get('news');
+    $origin = $news instanceof SiteObject ? $news->absoluteUrl() : null;
+
+    $url = CampaignCompiler::blocks([emailImageBlock('hero.png')], is_string($origin) ? $origin : null)[0]['url'];
+    expect($url)->toBeString()->toStartWith('https://b.example.org/news/img/asset/')->not->toContain('/en/');
+
+    // Check it as the Glide controller does, on the sending site
+    $parts = parse_url(is_string($url) ? $url : '');
+    parse_str(is_array($parts) ? ($parts['query'] ?? '') : '', $query);
+    /** @var array<string, string> $query */
+    $path = Str::after(is_array($parts) ? 'https://b.example.org'.($parts['path'] ?? '') : '', is_string($origin) ? $origin : '');
+    SignatureFactory::create(Config::getAppKey())->validateRequest($path, $query);
+});
+
+it('marks a looping GIF animated by its NETSCAPE2.0 extension, though its later frames have no frame control block', function (): void {
+    $gif = emailImageGif(1);
+    $looping = substr($gif, 0, 19)."\x21\xFF\x0B".'NETSCAPE2.0'."\x03\x01\x00\x00\x00".substr($gif, 19);
+    emailImagesContainer(['loop.gif' => $looping]);
+
+    expect(CampaignCompiler::blocks([emailImageBlock('loop.gif')], 'https://sender.example.org')[0]['asset_animated'])->toBeTrue();
+});
+
+it('refuses a file in the container that is not a JPEG, PNG or GIF when the image is saved', function (): void {
+    emailImagesContainer(['photo.png' => emailImagePng(10, 10), 'logo.svg' => '<svg xmlns="http://www.w3.org/2000/svg"/>', 'menu.pdf' => "%PDF-1.4\n%%EOF\n"]);
+    $user = User::make();
+    if (! $user instanceof UserObject) {
+        throw new RuntimeException('Statamic made no user.');
+    }
+
+    $user->id('aeb-email-images');
+    $user->email('aeb-email-images@example.test');
+    $user->makeSuper();
+
+    test()->actingAs($user);
+    $errors = function (string $path): array {
+        $blueprint = new Blueprint;
+        $blueprint->setHandle('campaign');
+        $blueprint->setContents(['tabs' => ['main' => ['sections' => [['fields' => [['handle' => 'email_builder', 'field' => ['type' => 'aether_email_content']]]]]]]]);
+
+        $node = ['type' => 'set', 'attrs' => ['id' => 'set-image', 'values' => ['type' => 'email_image', 'asset' => ["email::{$path}"], 'alt' => 'A']]];
+        $filled = $blueprint->fields()->addValues(['email_builder' => [$node]]);
+        $validator = $filled instanceof Fields ? $filled->validator() : null;
+        if (! $validator instanceof FieldsValidator) {
+            throw new RuntimeException('The blueprint gave no validator.');
+        }
+
+        try {
+            $validator->validate();
+        } catch (ValidationException $validationException) {
+            return $validationException->errors();
+        }
+
+        return [];
+    };
+
+    expect($errors('photo.png'))->toBe([])
+        ->and($errors('logo.svg'))->toBe(['email_builder.0.attrs.values.asset' => ['The Image field must be a file of type: jpg, jpeg, png, gif.']])
+        ->and($errors('menu.pdf'))->toBe(['email_builder.0.attrs.values.asset' => ['The Image field must be a file of type: jpg, jpeg, png, gif.']]);
 });
