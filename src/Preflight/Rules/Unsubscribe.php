@@ -10,9 +10,10 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 
 /**
- * Block a compiled campaign whose HTML or text part lacks the unsubscribe link.
+ * Block a compiled campaign whose HTML or text part does not have exactly one unsubscribe link.
  *
- * The footer always carries it, so this guards the compiler rather than the editor.
+ * The footer always carries one, so a missing link guards the compiler, and a second one is a
+ * link in the content sent to the placeholder.
  */
 final readonly class Unsubscribe implements PreflightRule
 {
@@ -20,6 +21,11 @@ final readonly class Unsubscribe implements PreflightRule
      * The rule's identifier.
      */
     public const string ID = 'generic.unsubscribe';
+
+    /**
+     * The law the rule enforces.
+     */
+    private const string AUTHORITY = 'CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii): a commercial email offers a functioning way to opt out';
 
     /**
      * {@inheritDoc}
@@ -32,19 +38,29 @@ final readonly class Unsubscribe implements PreflightRule
 
         // The HTML part links to the placeholder the compiler wrote, and the text part spells it out
         $placeholder = $campaign->unsubscribe;
-        $missing = [];
-        if (! str_contains($campaign->compiled->html->html, 'href="'.e($placeholder).'"')) {
-            $missing[] = 'HTML';
+        $counts = [
+            'HTML' => substr_count($campaign->compiled->html->html, 'href="'.e($placeholder).'"'),
+            'text' => substr_count($campaign->compiled->text, $placeholder),
+        ];
+        $missing = array_keys(array_filter($counts, fn (int $count): bool => $count === 0));
+        $findings = [];
+        if ($missing !== []) {
+            $findings[] = Finding::blocker(
+                self::ID,
+                'The compiled '.implode(' and ', $missing).(count($missing) === 1 ? ' part has' : ' parts have')." no unsubscribe link to {$placeholder}.",
+                self::AUTHORITY,
+            );
         }
 
-        if (! str_contains($campaign->compiled->text, $placeholder)) {
-            $missing[] = 'text';
+        // More than one is a second opt-out the reader may not expect, or a content link sent to the placeholder by mistake
+        foreach (array_filter($counts, fn (int $count): bool => $count > 1) as $part => $count) {
+            $findings[] = Finding::blocker(
+                self::ID,
+                "The compiled {$part} part has {$count} unsubscribe links to {$placeholder}; it needs exactly one, the footer's. Remove the placeholder from the content.",
+                self::AUTHORITY,
+            );
         }
 
-        return $missing === [] ? [] : [Finding::blocker(
-            self::ID,
-            'The compiled '.implode(' and ', $missing).(count($missing) === 1 ? ' part has' : ' parts have')." no unsubscribe link to {$placeholder}.",
-            'CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A)(ii): a commercial email offers a functioning way to opt out',
-        )];
+        return $findings;
     }
 }
