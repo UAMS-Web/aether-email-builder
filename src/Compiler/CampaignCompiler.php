@@ -6,9 +6,13 @@ namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 
 use InvalidArgumentException;
 use Statamic\Assets\Asset as AssetObject;
+use Statamic\Contracts\Imaging\ImageManipulator;
 use Statamic\Entries\Entry;
 use Statamic\Exceptions\BlueprintNotFoundException;
 use Statamic\Facades\Asset;
+use Statamic\Facades\Glide;
+use Statamic\Facades\Image;
+use Statamic\Facades\Site as Sites;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
@@ -116,7 +120,7 @@ final readonly class CampaignCompiler
 
         return new CampaignSource(
             $template,
-            self::blocks($content instanceof Value ? $content->value() : $content),
+            self::blocks($content instanceof Value ? $content->value() : $content, is_string($origin = $site->absoluteUrl()) ? $origin : null),
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),
@@ -180,11 +184,12 @@ final readonly class CampaignCompiler
      * The blocks of a campaign's augmented content.
      *
      * @param  mixed  $content  The content field's augmented value: rich-text chunks and sets, or null when empty.
+     * @param  ?string  $origin  The sending site's address, which a resized image's relative address is joined to; null for the app's URL.
      * @return list<array<string, mixed>>
      *
      * @throws InvalidArgumentException When the content, or a chunk of it, is not in the shape the content field augments to.
      */
-    public static function blocks(mixed $content): array
+    public static function blocks(mixed $content, ?string $origin = null): array
     {
         if ($content !== null && ! is_iterable($content)) {
             throw new InvalidArgumentException('The campaign content is not a list of blocks.');
@@ -200,7 +205,7 @@ final readonly class CampaignCompiler
             }
 
             /** @var array<string, mixed> $block */
-            $blocks[] = self::imageUrl($index, $block);
+            $blocks[] = self::image($index, $block, $origin);
             $index++;
         }
 
@@ -208,18 +213,24 @@ final readonly class CampaignCompiler
     }
 
     /**
-     * Give an image block that picked an asset the asset's public address as its URL.
+     * Give an image block that picked an asset the address, size and 2x source it is sent with.
+     *
+     * A still image is resized by Glide to the width it is shown at, and to twice that for
+     * a high-density screen, on the sending site's address. A GIF or an SVG is sent as
+     * uploaded, since resizing keeps only a GIF's first frame. The block also carries the
+     * asset's size in bytes and whether it is animated, for the preflight weight rule.
      *
      * Without a usable container the image set has its URL field, and an asset a block kept
      * from when it had one is left alone, so the URL the editor can see is the one compiled.
      *
      * @param  int  $index  The block's position, for the error.
      * @param  array<string, mixed>  $block  The block, as saved.
-     * @return array<string, mixed> The block, with a `url` when it picked an asset.
+     * @param  ?string  $origin  The sending site's address, or null for the app's URL.
+     * @return array<string, mixed> The block, with its address and size when it picked an asset.
      *
-     * @throws InvalidArgumentException When the asset is not in the container, or the container has no public URL.
+     * @throws InvalidArgumentException When the asset is not in the container, or one sent as uploaded has no public URL.
      */
-    private static function imageUrl(int $index, array $block): array
+    private static function image(int $index, array $block, ?string $origin): array
     {
         // Leave a block that picked no asset, or one saved while the set had its URL field
         $path = $block[EmailSets::IMAGE_ASSET] ?? null;
@@ -233,17 +244,112 @@ final readonly class CampaignCompiler
             return $block;
         }
 
-        // Find the asset in the container, and use its public address
+        // Find the asset in the container
         $asset = Asset::find("{$container}::{$path}");
         if (! $asset instanceof AssetObject) {
             throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}', which is not in the asset container '{$container}'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
         }
 
-        $url = $asset->absoluteUrl();
-        if (! is_string($url) || $url === '') {
-            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
+        // Show it at the column width, or narrower when the image is, keeping its shape
+        $natural = is_numeric($asset->width()) ? (int) $asset->width() : 0;
+        $naturalHeight = is_numeric($asset->height()) ? (int) $asset->height() : 0;
+        $width = $natural > 0 ? min($natural, EmailCompiler::IMAGE_WIDTH) : EmailCompiler::IMAGE_WIDTH;
+        $height = $natural > 0 && $naturalHeight > 0 && self::heightIsTrusted($asset) ? (int) round($naturalHeight * $width / $natural) : null;
+        $animated = self::animated($asset);
+        $size = $asset->size();
+        $sized = [...$block, 'width' => $width, 'height' => $height, 'asset_bytes' => $size, 'asset_animated' => $animated, 'asset_id' => "{$container}::{$path}"];
+
+        // Send a GIF or an SVG as uploaded, since resizing keeps only a GIF's first frame
+        if ($animated || in_array(strtolower((string) $asset->extension()), ['gif', 'svg'], true)) {
+            $url = $asset->absoluteUrl();
+            if (! is_string($url) || $url === '') {
+                throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
+            }
+
+            return [...$sized, 'url' => $url, 'srcset' => null];
         }
 
-        return [...$block, 'url' => $url];
+        // Resize a still image, with a 2x source when the image is wide enough to give one
+        $glide = function (int $w) use ($asset, $origin, $path, $container): string {
+            $manipulator = Image::manipulate($asset);
+            $url = $manipulator instanceof ImageManipulator ? $manipulator->params(['w' => $w, 'fit' => 'max'])->build() : null;
+            if (! is_string($url) || $url === '') {
+                throw new InvalidArgumentException("Glide gave no address for the image '{$path}' in the asset container '{$container}'.");
+            }
+
+            return self::absolute($url, $origin);
+        };
+
+        return [...$sized, 'url' => $glide($width), 'srcset' => $natural > $width ? $glide($width * 2) : null];
+    }
+
+    /**
+     * Whether an asset is an animated GIF: one with more than one frame.
+     *
+     * Each frame of a GIF starts with a graphic control extension followed by an image
+     * descriptor or another extension, so two of them mean two frames.
+     *
+     * @param  AssetObject  $asset  The asset.
+     */
+    private static function animated(AssetObject $asset): bool
+    {
+        if (strtolower((string) $asset->extension()) !== 'gif') {
+            return false;
+        }
+
+        $contents = $asset->contents();
+
+        // A looping GIF names the NETSCAPE2.0 extension; any other has a frame control block per frame
+        return is_string($contents) && (str_contains($contents, "\x21\xFF\x0B".'NETSCAPE2.0') || preg_match_all('/\x21\xF9\x04.{4}\x00[\x2C\x21]/s', $contents) > 1);
+    }
+
+    /**
+     * Whether an asset's stored height matches the image Glide sends.
+     *
+     * Statamic swaps a rotated photo's width and height from its EXIF orientation only when
+     * PHP has the exif extension, while Glide always rotates it; without the extension a
+     * JPEG's height may be its width, so none is written and the client keeps its shape.
+     *
+     * @param  AssetObject  $asset  The asset.
+     */
+    private static function heightIsTrusted(AssetObject $asset): bool
+    {
+        return function_exists('exif_read_data') || ! in_array(strtolower((string) $asset->extension()), ['jpg', 'jpeg'], true);
+    }
+
+    /**
+     * Make a relative Glide address absolute on the sending site.
+     *
+     * Glide's route answers under every site's address and checks its signature against the
+     * path after the site that served it, so a routed address goes under the sending site's
+     * full address, with the current site's prefix the builder wrote taken off. A statically
+     * cached image is a file at the root of the app, so it gets only the scheme and host.
+     *
+     * @param  string  $url  The address, absolute or relative to the root.
+     * @param  ?string  $origin  The sending site's address, or null for the app's URL.
+     */
+    private static function absolute(string $url, ?string $origin): string
+    {
+        if (preg_match('#\Ahttps?://#i', $url) === 1) {
+            return $url;
+        }
+
+        $base = $origin ?? config('app.url');
+
+        // Glide's route answers under each site's address, and the builder wrote the current site's: swap in the sending site's
+        if (! Glide::isUsingHybridCaching() && ! Glide::shouldServeDirectly() && is_string($base)) {
+            $site = Sites::current();
+            $current = $site instanceof Site ? $site->absoluteUrl() : null;
+            $prefix = is_string($current) ? rtrim((string) parse_url($current, PHP_URL_PATH), '/') : '';
+            if ($prefix !== '' && str_starts_with($url, $prefix.'/')) {
+                $url = substr($url, strlen($prefix));
+            }
+
+            return rtrim($base, '/').'/'.ltrim($url, '/');
+        }
+        $parts = is_string($base) ? parse_url($base) : false;
+        $root = is_array($parts) && isset($parts['scheme'], $parts['host']) ? $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '') : '';
+
+        return $root.'/'.ltrim($url, '/');
     }
 }
