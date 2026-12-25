@@ -60,7 +60,8 @@ class EmailContent extends Bard
 
         // Replace the sets with the registered email sets, narrowed to the field's allowed list
         $config = Arr::wrap(parent::config());
-        $config['sets'] = self::allowedOnly(app(EmailSets::class)->registry()->grouped(BlockRegistry::SET), $config['allowed_sets'] ?? null);
+        $sets = app(EmailSets::class);
+        $config['sets'] = self::allowedOnly(self::withImageFields($sets->registry()->grouped(BlockRegistry::SET), $sets->imageFields()), $config['allowed_sets'] ?? null);
 
         return $key === null ? $config : ($config[$key] ?? $fallback);
     }
@@ -85,6 +86,30 @@ class EmailContent extends Bard
         $rules[] = new RegisteredMergeTags(app(MergeTagRegistry::class));
 
         return $rules;
+    }
+
+    /**
+     * Give the image set the fields that pick from the configured container, when there are any.
+     *
+     * @param  array<string, array<string, mixed>>  $groups  The grouped sets config.
+     * @param  ?list<array{handle: string, field: array<mixed>}>  $fields  The image set's fields, or null to keep it as registered.
+     * @return array<string, array<string, mixed>> The groups, with the image set's fields replaced.
+     */
+    private static function withImageFields(array $groups, ?array $fields): array
+    {
+        if ($fields === null) {
+            return $groups;
+        }
+
+        foreach ($groups as $handle => $group) {
+            $sets = $group['sets'] ?? null;
+            if (is_array($sets) && is_array($sets['email_image'] ?? null)) {
+                $sets['email_image'] = [...$sets['email_image'], 'fields' => $fields];
+                $groups[$handle] = [...$group, 'sets' => $sets];
+            }
+        }
+
+        return $groups;
     }
 
     /**

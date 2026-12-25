@@ -32,6 +32,11 @@ return [
         // page builder's `blocks.disabled` and `sets.disabled` lists for the email sets.
         'disabled' => [],
 
+        // The handle of the asset container the image set picks from, or null for an image URL
+        // field. Name one on a host with more than one container: Statamic cannot choose for an
+        // asset field that names none. The container needs public URLs, which reach the email.
+        'image_container' => null,
+
     ],
 
     // The handle of the collection whose entries are campaigns. Each registered template is
