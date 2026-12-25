@@ -23,6 +23,8 @@ fieldset { border: 0; margin: 0 0 16px; padding: 0; }
 legend { font-weight: 700; margin-bottom: 8px; }
 .aeb-choice { display: block; margin: 8px 0; }
 .aeb-notice { border-left: 4px solid #15803d; padding: 8px 12px; background: #f0fdf4; }
+.aeb-notice p { margin: 0; }
+.aeb-notice p + p { margin-top: 8px; }
 .aeb-footer { margin-top: 24px; font-size: 14px; color: #4b5563; }
 </style>
 </head>

@@ -58,7 +58,9 @@ final class SubscriberController extends PublicPageController
     /**
      * Save the preference center: join the lists ticked, and leave the lists unticked.
      *
-     * Joining a list from here is a fresh consent, recorded with this page as its source.
+     * Joining a list from here is a fresh consent, recorded with this page as its source. A
+     * list Sendy refuses the address on is named on the page and the other changes still apply:
+     * the refusal is the address's own state, which no retry changes, so nothing is logged.
      */
     public function update(Request $request, SendyClient $sendy): Response
     {
@@ -71,6 +73,8 @@ final class SubscriberController extends PublicPageController
         $wanted = array_filter((array) $request->input('lists', []), is_string(...));
         $now = Carbon::now()->toIso8601String();
 
+        // Apply each list's change, noting a list Sendy refuses the address on and going on to the next
+        $refused = [];
         try {
             foreach ($this->settings->lists as $handle => $list) {
                 $status = $sendy->status($subscriber['email'], $list['id']);
@@ -80,7 +84,15 @@ final class SubscriberController extends PublicPageController
 
                 $joins = in_array($handle, $wanted, true);
                 if ($joins && $status !== 'Subscribed') {
-                    $sendy->subscribe($subscriber['email'], $list['id'], '', $this->settings->consentRecord(['submitted_at' => $now, 'confirmed_at' => $now, 'site' => $subscriber['site'], 'lists' => $list['id']]), (string) $request->ip(), url()->to('/'));
+                    try {
+                        $sendy->subscribe($subscriber['email'], $list['id'], '', $this->settings->consentRecord(['submitted_at' => $now, 'confirmed_at' => $now, 'site' => $subscriber['site'], 'lists' => $list['id']]), (string) $request->ip(), url()->to('/'));
+                    } catch (SendyException $sendyException) {
+                        if (! $sendyException->permanent) {
+                            throw $sendyException;
+                        }
+
+                        $refused[] = $list['label'];
+                    }
                 } elseif (! $joins && $status === 'Subscribed') {
                     $sendy->unsubscribe($subscriber['email'], $list['id']);
                 }
@@ -89,7 +101,10 @@ final class SubscriberController extends PublicPageController
             return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
-        return $this->preferencesPage($sendy, $subscriber, is_string($token) ? $token : '', 'Your subscriptions are saved.');
+        return $this->preferencesPage($sendy, $subscriber, is_string($token) ? $token : '', [
+            'Your subscriptions are saved.',
+            ...($refused === [] ? [] : ['This address cannot join '.implode(', ', $refused).': mail to it has bounced, been marked as spam, or been suppressed. Contact us if you think this is a mistake.']),
+        ]);
     }
 
     /**
@@ -176,8 +191,9 @@ final class SubscriberController extends PublicPageController
      * Render the preference center with the address's current status on each list.
      *
      * @param  array{email: string, site: string, lists: list<string>}  $subscriber  The subscriber.
+     * @param  list<string>  $notices  The paragraphs reporting what the save did, if any.
      */
-    private function preferencesPage(SendyClient $sendy, array $subscriber, string $token, ?string $notice = null): Response
+    private function preferencesPage(SendyClient $sendy, array $subscriber, string $token, array $notices = []): Response
     {
         $lists = [];
         try {
@@ -189,7 +205,7 @@ final class SubscriberController extends PublicPageController
             return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
-        return $this->page('preferences', $subscriber['site'], ['token' => $token, 'lists' => $lists, 'notice' => $notice]);
+        return $this->page('preferences', $subscriber['site'], ['token' => $token, 'lists' => $lists, 'notices' => $notices]);
     }
 
     /**
