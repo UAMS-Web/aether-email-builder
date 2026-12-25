@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Templates;
 use RuntimeException;
 use Statamic\Facades\YAML;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
+use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
 
 /**
  * Writes one campaign blueprint per registered template, so the blueprint is the lock.
@@ -58,9 +59,9 @@ final class TemplateBlueprints
                     'display' => 'Main',
                     'sections' => [[
                         'fields' => [
-                            ['handle' => 'title', 'field' => ['type' => 'text', 'display' => 'Title', 'validate' => ['required']]],
-                            ['handle' => 'subject', 'field' => ['type' => 'text', 'display' => 'Subject', 'instructions' => 'The subject line recipients see.', 'validate' => ['required']]],
-                            ['handle' => 'preheader', 'field' => ['type' => 'text', 'display' => 'Preheader', 'instructions' => 'The preview text a mail client shows after the subject.']],
+                            ['handle' => 'title', 'field' => ['type' => 'text', 'display' => 'Title', 'validate' => ['required', 'new \\'.RegisteredMergeTags::class]]],
+                            ['handle' => 'subject', 'field' => ['type' => 'text', 'display' => 'Subject', 'instructions' => 'The subject line recipients see.', 'validate' => ['required', 'new \\'.RegisteredMergeTags::class]]],
+                            ['handle' => 'preheader', 'field' => ['type' => 'text', 'display' => 'Preheader', 'instructions' => 'The preview text a mail client shows after the subject.', 'validate' => ['new \\'.RegisteredMergeTags::class]]],
                             ['handle' => self::CONTENT_FIELD, 'field' => [
                                 'type' => 'aether_email_content',
                                 'display' => 'Content',

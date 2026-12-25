@@ -315,3 +315,14 @@ it('checks the content a localized campaign inherits from its origin', function 
     expect(linksOf(app(CampaignPreflight::class)->checkSource(linksSource([linksText('/pages/clinic-hours')]), $localization)))
         ->toBe(["generic.links blocker: Block 0's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
 });
+
+it('tags a link whose text holds a merge tag, and compiles the tag to its placeholder in both parts', function (): void {
+    $campaign = app(CampaignCompiler::class)->compileSource(linksSource([
+        ['type' => 'text', 'text' => '<p><a href="/hours">Your hours, {{ first_name }}</a></p>'],
+    ]));
+
+    expect($campaign->html->html)->toContain('<a href="https://example.org/hours?'.e(linksQuery()).'" ')
+        ->and($campaign->html->html)->toContain('>Your hours, %%merge:first_name%%</a>')
+        ->and($campaign->text)->toContain('Your hours, %%merge:first_name%% (https://example.org/hours?'.linksQuery().')')
+        ->and($campaign->html->html.$campaign->text)->not->toContain('{{');
+});

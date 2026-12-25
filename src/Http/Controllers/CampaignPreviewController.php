@@ -23,6 +23,7 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\StampedCampaign;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
@@ -303,8 +304,9 @@ final class CampaignPreviewController
      */
     private static function compiled(CampaignCompiler $compiler, Entry $entry): ?CompiledCampaign
     {
+        // Show each merge tag with its sample value, as a recipient would see a value
         try {
-            return $compiler->compile($entry);
+            return app(MergeTagRegistry::class)->fillSamples($compiler->compile($entry));
         } catch (InvalidArgumentException) {
             return null;
         }

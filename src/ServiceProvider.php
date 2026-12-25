@@ -20,6 +20,7 @@ use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
@@ -118,6 +119,9 @@ class ServiceProvider extends AddonServiceProvider
         $this->app->singleton(EmailSets::class);
         $this->app->singleton(EmailTemplateRegistry::class);
 
+        // Share one merge tag registry, holding the defaults; a host adds its own from its boot()
+        $this->app->singleton(MergeTagRegistry::class, MergeTagRegistry::withDefaults(...));
+
         // Read brand values from the config unless the host binds its own resolver, and compile
         // campaigns with the configured palette and unsubscribe placeholder
         $this->app->bindIf(BrandResolver::class, fn (): BrandResolver => new ConfigBrandResolver(config('aether-email-builder.brand')));
@@ -127,6 +131,7 @@ class ServiceProvider extends AddonServiceProvider
             $app->make(BrandResolver::class),
             EmailPalette::fromConfig(config('aether-email-builder.palette')),
             self::unsubscribePlaceholder(),
+            $app->make(MergeTagRegistry::class),
         ));
 
         // Check campaigns against the add-on's generic rules, and any pack the host adds in its own boot()
