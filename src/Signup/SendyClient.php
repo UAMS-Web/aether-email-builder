@@ -25,6 +25,13 @@ final readonly class SendyClient
     public const array BLOCKED_STATUSES = ['Bounced', 'Soft bounced', 'Complained'];
 
     /**
+     * Sendy's answers to a subscription that refuse the address itself, which no retry changes.
+     *
+     * @var list<string>
+     */
+    public const array REFUSED_ANSWERS = ['Email is suppressed.', 'Invalid email address.'];
+
+    /**
      * The client.
      *
      * @param  Factory  $http  The HTTP client factory.
@@ -49,7 +56,7 @@ final readonly class SendyClient
      * @param  string|null  $ip  The address the signup came from.
      * @param  string|null  $referrer  The page the signup came from.
      *
-     * @throws SendyException When Sendy cannot be reached or refuses the subscription.
+     * @throws SendyException When Sendy cannot be reached or refuses the subscription; `permanent` when it refuses the address itself.
      */
     public function subscribe(string $email, string $listId, string $name = '', array $fields = [], ?string $ip = null, ?string $referrer = null): void
     {
@@ -66,7 +73,7 @@ final readonly class SendyClient
         ], $listId);
 
         if (! self::succeeded($answer) && $answer !== 'Already subscribed.') {
-            throw new SendyException("Sendy refused a subscription to the list '{$listId}': {$answer}");
+            throw new SendyException("Sendy refused a subscription to the list '{$listId}': {$answer}", in_array($answer, self::REFUSED_ANSWERS, true));
         }
     }
 

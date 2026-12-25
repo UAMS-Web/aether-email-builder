@@ -25,6 +25,7 @@ final readonly class SignupSettings
      * @param  int  $linkDays  How long a preference-center or unsubscribe link works, in days.
      * @param  string  $honeypot  The name of the form's honeypot field.
      * @param  int  $perMinute  The most submissions one IP address may make in a minute.
+     * @param  int  $perRecipient  The most confirmation emails one address may be sent in an hour, whatever the IP address.
      * @param  array<string, string>  $consentFields  The Sendy custom field each consent part is written to.
      */
     public function __construct(
@@ -37,6 +38,7 @@ final readonly class SignupSettings
         public string $honeypot = 'aeb_website',
         public int $perMinute = 5,
         public array $consentFields = [],
+        public int $perRecipient = 3,
     ) {}
 
     /**
@@ -61,6 +63,7 @@ final readonly class SignupSettings
             self::text($config, 'honeypot', 'aeb_website'),
             self::positive($config, 'per_minute', 5),
             self::consentFields($config['consent_fields'] ?? []),
+            self::positive($config, 'per_recipient', 3),
         );
     }
 
