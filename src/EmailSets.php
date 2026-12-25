@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
+use InvalidArgumentException;
+use Statamic\Facades\Fieldset;
+use Statamic\Fields\Fieldset as FieldsetObject;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
 /**
@@ -25,6 +28,11 @@ final class EmailSets
      * The fieldset and view namespace of the add-on.
      */
     public const string NAMESPACE = 'aether-email-builder';
+
+    /**
+     * The image set's asset field, used in place of its URL field when a container is configured.
+     */
+    public const string IMAGE_ASSET = 'asset';
 
     /**
      * The email sets by handle, with how each is listed in the picker.
@@ -97,6 +105,39 @@ final class EmailSets
 
             $this->registry->registerSet($handle, self::fieldset($handle), $options);
         }
+    }
+
+    /**
+     * Make the image set pick from an asset container instead of taking an image URL.
+     *
+     * The set's fields come from its fieldset, which Statamic finds once a request and keeps,
+     * so the fieldset it keeps is given an asset field naming the container in place of the
+     * URL field. With no container the URL field stays: an asset field naming none fails to
+     * load on a host with more than one container, and with it the whole email content field.
+     *
+     * @param  mixed  $container  The configured container handle; null or empty for the URL field.
+     *
+     * @throws InvalidArgumentException When the configured value is not a container handle.
+     */
+    public function useImageContainer(mixed $container): void
+    {
+        if ($container === null || $container === '') {
+            return;
+        }
+
+        if (! is_string($container) || preg_match('/\A[a-z0-9_-]+\z/i', $container) !== 1) {
+            throw new InvalidArgumentException('The `aether-email-builder.email_blocks.image_container` config is not an asset container handle.');
+        }
+
+        $fieldset = Fieldset::find(self::fieldset('email_image'));
+        if (! $fieldset instanceof FieldsetObject) {
+            throw new InvalidArgumentException("The fieldset '".self::fieldset('email_image')."' does not exist.");
+        }
+
+        $fieldset->setContents([...$fieldset->contents(), 'fields' => [
+            ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required']]],
+            ['handle' => 'alt', 'field' => ['type' => 'text', 'display' => 'Alternative text', 'instructions' => 'What the image shows, for readers who cannot see it.', 'validate' => ['required']]],
+        ]]);
     }
 
     /**

@@ -28,7 +28,14 @@ The add-on registers six email sets: `email_heading`, `email_text`, `email_butto
 
 Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
-The image set takes the address of a hosted image and its alternative text; it does not pick from an asset container yet.
+The image set takes the address of a hosted image and its alternative text. To pick images from an asset container instead, name it as `email_blocks.image_container`; the set's URL field becomes an asset field on that container, and the compiler writes the asset's public address. The container needs public URLs. Name one on a host with more than one container: an asset field naming none cannot load there, and with it the whole email content field, which is why the URL field stays when none is named.
+
+```php
+// config/aether-email-builder.php
+'email_blocks' => [
+    'image_container' => 'email_images',
+],
+```
 
 To turn a set off, list its handle in the published config. A handle listed in the page builder's `aether-page-builder.sets.disabled` list is turned off here too, because the registry applies that list to every instance:
 

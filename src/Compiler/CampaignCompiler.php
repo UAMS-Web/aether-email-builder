@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 
 use InvalidArgumentException;
+use Statamic\Assets\Asset as AssetObject;
 use Statamic\Entries\Entry;
 use Statamic\Exceptions\BlueprintNotFoundException;
+use Statamic\Facades\Asset;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
 use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
@@ -175,10 +178,44 @@ final readonly class CampaignCompiler
             }
 
             /** @var array<string, mixed> $block */
-            $blocks[] = $block;
+            /** @var array<string, mixed> $block */
+            $blocks[] = self::imageUrl($index, $block);
             $index++;
         }
 
         return $blocks;
+    }
+
+    /**
+     * Give an image block that picked an asset the asset's public address as its URL.
+     *
+     * @param  int  $index  The block's position, for the error.
+     * @param  array<string, mixed>  $block  The block, as saved.
+     * @return array<string, mixed> The block, with a `url` when it picked an asset.
+     *
+     * @throws InvalidArgumentException When the asset no longer exists, or has no public address.
+     */
+    private static function imageUrl(int $index, array $block): array
+    {
+        $path = $block[EmailSets::IMAGE_ASSET] ?? null;
+        $path = is_array($path) ? ($path[0] ?? null) : $path;
+        if (($block['type'] ?? null) !== 'email_image' || ! is_string($path) || $path === '') {
+            return $block;
+        }
+
+        // Find the asset in the configured container, unless the path already names one
+        $container = config('aether-email-builder.email_blocks.image_container');
+        $id = str_contains($path, '::') || ! is_string($container) ? $path : "{$container}::{$path}";
+        $asset = Asset::find($id);
+        if (! $asset instanceof AssetObject) {
+            throw new InvalidArgumentException("Block {$index}, an image, uses the asset '{$id}', which no longer exists.");
+        }
+
+        $url = $asset->absoluteUrl();
+        if (! is_string($url) || $url === '') {
+            throw new InvalidArgumentException("Block {$index}, an image, uses the asset '{$id}', whose container has no public address.");
+        }
+
+        return [...$block, 'url' => $url];
     }
 }

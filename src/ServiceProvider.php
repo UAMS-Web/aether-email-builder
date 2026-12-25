@@ -164,6 +164,9 @@ class ServiceProvider extends AddonServiceProvider
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
 
+        // Let the image set pick from the configured container; Statamic has registered the add-on's fieldset namespace by now
+        $this->app->make(EmailSets::class)->useImageContainer(config('aether-email-builder.email_blocks.image_container'));
+
         // Offer the test-send permission on the role editor, apart from viewing a campaign
         Permission::extend(static function (): void {
             Permission::group('aether_email_builder', __('Email Builder'), static function (): void {
