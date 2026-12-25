@@ -266,9 +266,9 @@ No other dispatcher is shipped. Neither is released yet, so the add-on sends not
 
 The signup is double opt-in, and the add-on stores no address at any step:
 
-1. A submission is checked (a valid address, lists on the allow-list, an empty honeypot field, a per-IP rate limit), then the add-on mails a confirmation email compiled by the campaign compiler in the sending site's brand. Nothing reaches Sendy. A filled-in honeypot is answered as a sent signup and sends nothing.
+1. A submission is checked (a valid address, lists on the allow-list, an empty honeypot field, a per-IP rate limit), then the add-on mails a confirmation email compiled by the campaign compiler in the sending site's brand. Nothing reaches Sendy. A filled-in honeypot is answered as a sent signup and sends nothing, and so is a signup for an address that already had `per_recipient` valid signup attempts in the past hour, from any IP address. That limit is keyed on an HMAC of the lowercased address under the application key, so the cache holds no address. It counts each literal address, so `reader+news@example.org` is counted apart from `reader@example.org`. Because an attempt over the limit is answered as sent, anyone who submits an address that many times stops its owner signing up for the rest of the hour, with no sign why; and an attempt over the limit answers faster than one that compiles and sends an email. Both are accepted in exchange for a page that never says whether an address was limited.
 2. The email's button is a signed, expiring confirmation link carrying the address and lists encrypted. Its page has a Confirm button, so a mail scanner that opens the link confirms nothing.
-3. Confirming subscribes the address in Sendy, single opt-in, with the consent record: the submission and confirmation times, site and list IDs in the Sendy custom fields `consent_fields` names, and the source page and IP address in Sendy's `referrer` and `ipaddress`.
+3. Confirming subscribes the address in Sendy, single opt-in, with the consent record: the submission and confirmation times, site and list IDs in the Sendy custom fields `consent_fields` names, and the source page and IP address in Sendy's `referrer` and `ipaddress`. A list on which the address has bounced, soft bounced or complained is skipped, as is one Sendy refuses the address on (`Email is suppressed.` or `Invalid email address.`); the page names the lists joined and those the address cannot join, and logs nothing, since no retry changes it. A failure on our side, such as Sendy being unreachable, logs an error and names any list already joined before asking the reader to use the link again.
 
 The email's footer link cancels the signup, which only says so: nothing was kept.
 
@@ -288,6 +288,7 @@ No signup is taken until Sendy's address and API key are set:
     'link_days' => 365,
     'honeypot' => 'aeb_website',
     'per_minute' => 5,
+    'per_recipient' => 3,
     'consent_fields' => [
         'submitted_at' => 'SignupSubmittedAt',
         'confirmed_at' => 'SignupConfirmedAt',

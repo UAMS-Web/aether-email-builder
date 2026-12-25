@@ -148,8 +148,11 @@ return [
         // answered as if it succeeded, and nothing is sent.
         'honeypot' => 'aeb_website',
 
-        // The most submissions one IP address may make in a minute.
+        // The most submissions one IP address may make in a minute, and the most valid signup
+        // attempts for one address in an hour, whatever the IP address. A signup over the
+        // address's limit is answered as sent, and sends nothing.
         'per_minute' => 5,
+        'per_recipient' => 3,
 
         // The Sendy custom fields the consent record is written to, by part. Each must exist
         // on the list in Sendy, named by its personalization tag; set a part to null to leave
