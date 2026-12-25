@@ -104,7 +104,6 @@ final readonly class CampaignCompiler
 
         // Read each value as the editor holds it in live preview, else as a localization inherits it from its origin
         $text = fn (string $key): string => is_scalar($value = $entry->hasSupplement($key) ? $entry->getSupplement($key) : $entry->value($key)) ? trim((string) $value) : '';
-        $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
         $lang = $site->lang();
 
         // Resolve links against the site, and tag them with the campaign's UTM values or the configured defaults
@@ -120,13 +119,49 @@ final readonly class CampaignCompiler
 
         return new CampaignSource(
             $template,
-            self::blocks($content instanceof Value ? $content->value() : $content, is_string($origin = $site->absoluteUrl()) ? $origin : null),
+            $this->contentBlocks($entry, $site),
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),
             is_string($lang) ? $lang : 'en',
             $links,
         );
+    }
+
+    /**
+     * Read a campaign's content as blocks, augmented with its own site as the current one.
+     *
+     * Bard resolves an entry link to the linked entry's localization in the current site, and
+     * the link pass joins that path to the campaign site's address, so a Control Panel request
+     * with another site selected, or a CLI or queued send, would link to the other site's path.
+     * The current site is put back afterward, even when reading throws; it is only changed when
+     * it differs, so a current site the request's address decides is not pinned by a compile.
+     *
+     * @param  Entry  $entry  The campaign.
+     * @param  Site  $site  The site it is sent from.
+     * @return list<array<string, mixed>>
+     *
+     * @throws InvalidArgumentException When the content is not a list of blocks, or an image block cannot be read.
+     */
+    private function contentBlocks(Entry $entry, Site $site): array
+    {
+        $previous = Sites::current();
+        $previous = $previous instanceof Site ? $previous->handle() : null;
+
+        $switch = $previous !== $site->handle();
+        if ($switch) {
+            Sites::setCurrent($site->handle());
+        }
+
+        try {
+            $content = $entry->augmentedValue(TemplateBlueprints::CONTENT_FIELD);
+
+            return self::blocks($content instanceof Value ? $content->value() : $content, is_string($origin = $site->absoluteUrl()) ? $origin : null);
+        } finally {
+            if ($switch) {
+                Sites::setCurrent($previous);
+            }
+        }
     }
 
     /**
