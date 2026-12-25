@@ -178,7 +178,6 @@ final readonly class CampaignCompiler
             }
 
             /** @var array<string, mixed> $block */
-            /** @var array<string, mixed> $block */
             $blocks[] = self::imageUrl($index, $block);
             $index++;
         }
@@ -189,31 +188,38 @@ final readonly class CampaignCompiler
     /**
      * Give an image block that picked an asset the asset's public address as its URL.
      *
+     * Without a usable container the image set has its URL field, and an asset a block kept
+     * from when it had one is left alone, so the URL the editor can see is the one compiled.
+     *
      * @param  int  $index  The block's position, for the error.
      * @param  array<string, mixed>  $block  The block, as saved.
      * @return array<string, mixed> The block, with a `url` when it picked an asset.
      *
-     * @throws InvalidArgumentException When the asset no longer exists, or has no public address.
+     * @throws InvalidArgumentException When the asset is not in the container, or the container has no public URL.
      */
     private static function imageUrl(int $index, array $block): array
     {
+        // Leave a block that picked no asset, or one saved while the set had its URL field
         $path = $block[EmailSets::IMAGE_ASSET] ?? null;
         $path = is_array($path) ? ($path[0] ?? null) : $path;
         if (($block['type'] ?? null) !== 'email_image' || ! is_string($path) || $path === '') {
             return $block;
         }
 
-        // Find the asset in the configured container, unless the path already names one
-        $container = config('aether-email-builder.email_blocks.image_container');
-        $id = str_contains($path, '::') || ! is_string($container) ? $path : "{$container}::{$path}";
-        $asset = Asset::find($id);
+        $container = app(EmailSets::class)->imageContainer();
+        if ($container === null) {
+            return $block;
+        }
+
+        // Find the asset in the container, and use its public address
+        $asset = Asset::find("{$container}::{$path}");
         if (! $asset instanceof AssetObject) {
-            throw new InvalidArgumentException("Block {$index}, an image, uses the asset '{$id}', which no longer exists.");
+            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}', which is not in the asset container '{$container}'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
         }
 
         $url = $asset->absoluteUrl();
         if (! is_string($url) || $url === '') {
-            throw new InvalidArgumentException("Block {$index}, an image, uses the asset '{$id}', whose container has no public address.");
+            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
         }
 
         return [...$block, 'url' => $url];

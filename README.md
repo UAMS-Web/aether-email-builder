@@ -28,7 +28,13 @@ The add-on registers six email sets: `email_heading`, `email_text`, `email_butto
 
 Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
 
-The image set takes the address of a hosted image and its alternative text. To pick images from an asset container instead, name it as `email_blocks.image_container`; the set's URL field becomes an asset field on that container, and the compiler writes the asset's public address. The container needs public URLs. Name one on a host with more than one container: an asset field naming none cannot load there, and with it the whole email content field, which is why the URL field stays when none is named.
+The image set takes the address of a hosted image and its alternative text. To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler writes the asset's public address, so the container needs public URLs.
+
+- The URL field stays when no container is named, because on a host with more than one container an asset field naming none cannot load, and with it the whole email content field.
+- A setting that names no existing container also keeps the URL field, and is logged once as a warning naming the value.
+- The swap is made each time the field loads; the fieldset itself keeps its URL field, so a host's own version of it keeps its other fields, and saving it in the Control Panel saves no asset field.
+- An image saved with a URL before the container was named still saves and compiles; a new image needs an asset.
+- A campaign whose image is no longer in the container is refused when it is compiled, naming the image and the setting.
 
 ```php
 // config/aether-email-builder.php

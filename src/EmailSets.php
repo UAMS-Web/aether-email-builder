@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
-use InvalidArgumentException;
+use Illuminate\Support\Facades\Log;
+use Statamic\Contracts\Assets\AssetContainer as AssetContainerContract;
+use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Fieldset;
+use Statamic\Fields\Field;
 use Statamic\Fields\Fieldset as FieldsetObject;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
@@ -52,6 +55,13 @@ final class EmailSets
      * The registry the email sets are registered in.
      */
     private readonly BlockRegistry $registry;
+
+    /**
+     * The image container settings already logged as naming no container, keyed by the value shown.
+     *
+     * @var array<string, true>
+     */
+    private array $warned = [];
 
     /**
      * Start with an empty registry, separate from the page builder's shared one.
@@ -108,36 +118,68 @@ final class EmailSets
     }
 
     /**
-     * Make the image set pick from an asset container instead of taking an image URL.
+     * The configured image container's handle, when it names a container that exists.
      *
-     * The set's fields come from its fieldset, which Statamic finds once a request and keeps,
-     * so the fieldset it keeps is given an asset field naming the container in place of the
-     * URL field. With no container the URL field stays: an asset field naming none fails to
-     * load on a host with more than one container, and with it the whole email content field.
+     * Anything else keeps the image URL field: an asset field naming a missing container, or
+     * none on a host with several, fails to load, and with it the whole email content field. A
+     * value that names no container is logged once, naming it, rather than stopping the site.
      *
-     * @param  mixed  $container  The configured container handle; null or empty for the URL field.
-     *
-     * @throws InvalidArgumentException When the configured value is not a container handle.
+     * @return ?string The container's handle, or null for the image URL field.
      */
-    public function useImageContainer(mixed $container): void
+    public function imageContainer(): ?string
     {
-        if ($container === null || $container === '') {
-            return;
+        // Read the setting; null or empty means the URL field
+        $configured = config('aether-email-builder.email_blocks.image_container');
+        if ($configured === null || $configured === '') {
+            return null;
         }
 
-        if (! is_string($container) || preg_match('/\A[a-z0-9_-]+\z/i', $container) !== 1) {
-            throw new InvalidArgumentException('The `aether-email-builder.email_blocks.image_container` config is not an asset container handle.');
+        // Use a handle that names an existing container
+        if (is_string($configured) && preg_match('/\A[a-z0-9_-]+\z/i', $configured) === 1 && AssetContainer::find($configured) instanceof AssetContainerContract) {
+            return $configured;
         }
 
-        $fieldset = Fieldset::find(self::fieldset('email_image'));
+        // Log anything else once, and keep the URL field
+        $shown = is_scalar($configured) ? (string) $configured : get_debug_type($configured);
+        if (! isset($this->warned[$shown])) {
+            $this->warned[$shown] = true;
+            Log::warning("The `aether-email-builder.email_blocks.image_container` config, '{$shown}', names no asset container, so the email image set keeps its image URL field. Name an existing container's handle, or set it to null.");
+        }
+
+        return null;
+    }
+
+    /**
+     * The image set's fields with its URL field replaced by an asset field on the configured container.
+     *
+     * The fields are built each time the email content field reads its sets, from the set's
+     * fieldset as Statamic finds it, so a host's own version of the fieldset keeps its other
+     * fields, and nothing is written back to the fieldset: saving it in the Control Panel saves
+     * the URL field. An image saved with a URL still validates, because the asset is required
+     * only when the block has no URL.
+     *
+     * @return ?list<array{handle: string, field: array<mixed>}> The fields, or null to keep the set as registered.
+     */
+    public function imageFields(): ?array
+    {
+        // Keep the set as registered without a usable container
+        $container = $this->imageContainer();
+        $fieldset = $container === null ? null : Fieldset::find(self::fieldset('email_image'));
         if (! $fieldset instanceof FieldsetObject) {
-            throw new InvalidArgumentException("The fieldset '".self::fieldset('email_image')."' does not exist.");
+            return null;
         }
 
-        $fieldset->setContents([...$fieldset->contents(), 'fields' => [
-            ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required']]],
-            ['handle' => 'alt', 'field' => ['type' => 'text', 'display' => 'Alternative text', 'instructions' => 'What the image shows, for readers who cannot see it.', 'validate' => ['required']]],
-        ]]);
+        // Copy the set's fields, putting the asset field where the URL field was
+        $asset = ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required_without:{this}.url']]];
+        $fields = [];
+        foreach ($fieldset->fields()->all() as $handle => $field) {
+            if ($field instanceof Field) {
+                $fields[] = $handle === 'url' ? $asset : ['handle' => (string) $handle, 'field' => $field->config()];
+            }
+        }
+
+        // Add the asset field first when the host's fieldset has no URL field to replace
+        return in_array($asset, $fields, true) ? $fields : [$asset, ...$fields];
     }
 
     /**
