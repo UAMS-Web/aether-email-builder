@@ -99,6 +99,10 @@ jobs:
       browser-tests: true
       # Node 22 ships npm 10, below the `engines.npm` floor `.npmrc` enforces.
       npm-version: ^11.10.0
+      # Raises `statamic/cms` and its dependencies to the newest the constraint allows, then runs
+      # `composer stan` and `composer test`, so a release that breaks the add-on on a fresh host shows
+      # up here while the locked version stays green.
+      compatibility-highest: true
 
   # Not in the chain: the repository's decision log has an order a person can break by hand.
   decision-log:
