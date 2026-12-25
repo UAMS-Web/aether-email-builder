@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use Statamic\Assets\Asset as AssetObject;
 use Statamic\Assets\AssetContainer as ContainerObject;
 use Statamic\Auth\File\User as UserObject;
 use Statamic\Facades\Asset;
@@ -177,7 +176,7 @@ function imageBlockErrors(array $values): array
 it('keeps the image URL field when no container is named, and the field loads on a host with two containers', function (): void {
     imageContainersOnHost();
 
-    expect(array_keys(imageSetFields()))->toBe(['url', 'alt'])
+    expect(array_keys(imageSetFields()))->toBe(['url', 'alt', 'decorative'])
         ->and(imagePreload())->toHaveKey('new');
 });
 
@@ -194,7 +193,7 @@ it('offers an asset picker on the named container, and the field still loads on 
     config(['aether-email-builder.email_blocks.image_container' => 'email']);
 
     $fields = imageSetFields();
-    expect(array_keys($fields))->toBe(['asset', 'alt'])
+    expect(array_keys($fields))->toBe(['asset', 'alt', 'decorative'])
         ->and($fields['asset']['type'] ?? null)->toBe('assets')
         ->and($fields['asset']['container'] ?? null)->toBe('email')
         ->and($fields['asset']['max_files'] ?? null)->toBe(1)
@@ -206,9 +205,9 @@ it('leaves the fieldset Statamic keeps, and so the one the Control Panel saves, 
     config(['aether-email-builder.email_blocks.image_container' => 'email']);
     $before = imageFieldset()->contents();
 
-    expect(array_keys(imageSetFields()))->toBe(['asset', 'alt'])
+    expect(array_keys(imageSetFields()))->toBe(['asset', 'alt', 'decorative'])
         ->and(imageFieldset()->contents())->toBe($before)
-        ->and(array_keys(imageFieldset()->fields()->all()->all()))->toBe(['url', 'alt']);
+        ->and(array_keys(imageFieldset()->fields()->all()->all()))->toBe(['url', 'alt', 'decorative']);
 });
 
 it("keeps a host's own fields, in sections, and puts the asset field where the URL field was", function (): void {
@@ -227,7 +226,7 @@ it('keeps the URL field and logs the setting once when it names no container, wi
     config(['aether-email-builder.email_blocks.image_container' => $config]);
     Log::shouldReceive('warning')->once()->with("The `aether-email-builder.email_blocks.image_container` config, '{$shown}', names no asset container, so the email image set keeps its image URL field. Name an existing container's handle, or set it to null.");
 
-    expect(array_keys(imageSetFields()))->toBe(['url', 'alt'])
+    expect(array_keys(imageSetFields()))->toBe(['url', 'alt', 'decorative'])
         ->and(app(EmailSets::class)->imageContainer())->toBeNull();
 })->with([
     'a missing container' => ['newsletters', 'newsletters'],
@@ -236,34 +235,24 @@ it('keeps the URL field and logs the setting once when it names no container, wi
     'a number' => [5, '5'],
 ]);
 
-it('saves an image with an asset or an older URL, and refuses one with neither', function (): void {
+it('refuses an image with no asset once a container is named, even one saved earlier with a URL', function (): void {
     imageContainersOnHost();
     imageEditorSignedIn();
     config(['aether-email-builder.email_blocks.image_container' => 'email']);
 
-    expect(imageBlockErrors(['url' => 'https://example.org/a.png', 'alt' => 'A']))->toBe([])
-        ->and(array_keys(imageBlockErrors(['alt' => 'A'])))->toBe(['email_builder.0.attrs.values.asset']);
+    expect(array_keys(imageBlockErrors(['url' => 'https://example.org/a.png', 'alt' => 'A'])))->toBe(['email_builder.0.attrs.values.asset'])
+        ->and(array_keys(imageBlockErrors(['alt' => 'A'])))->toBe(['email_builder.0.attrs.values.asset'])
+        ->and(imageBlockErrors(['asset' => ['media::hero.jpg'], 'alt' => 'A']))->toBe(['email_builder.0.attrs.values.asset' => ["The image 'media::hero.jpg' is not in the email images container 'email'. Pick an image from that container."]]);
 });
 
-it('compiles a picked asset to its public address, and refuses one that is gone or has none', function (): void {
+it('refuses a picked asset that is no longer in the container, naming the setting', function (): void {
     imageContainersOnHost();
     config(['aether-email-builder.email_blocks.image_container' => 'email']);
-    $public = Mockery::mock(AssetObject::class);
-    $public->shouldReceive('absoluteUrl')->andReturn('https://cdn.example.org/email/hero.jpg');
-    $private = Mockery::mock(AssetObject::class);
-    $private->shouldReceive('absoluteUrl')->andReturn(null);
     $assets = Asset::partialMock();
-    $assets->shouldReceive('find')->with('email::hero.jpg')->andReturn($public);
     $assets->shouldReceive('find')->with('email::gone.jpg')->andReturn(null);
-    $assets->shouldReceive('find')->with('email::private.jpg')->andReturn($private);
 
-    $image = fn (string $path): array => ['type' => 'email_image', 'asset' => $path, 'alt' => 'The clinic'];
-
-    expect(CampaignCompiler::blocks([$image('hero.jpg')])[0]['url'] ?? null)->toBe('https://cdn.example.org/email/hero.jpg')
-        ->and(CampaignCompiler::blocks([[...$image('hero.jpg'), 'asset' => ['hero.jpg']]])[0]['url'] ?? null)->toBe('https://cdn.example.org/email/hero.jpg')
-        ->and(CampaignCompiler::blocks([['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => 'A']])[0]['url'] ?? null)->toBe('https://example.org/a.png')
-        ->and(fn (): array => CampaignCompiler::blocks([['type' => 'email_heading', 'text' => 'Hi'], $image('gone.jpg')]))->toThrow(InvalidArgumentException::class, "Block 1, an image, uses 'gone.jpg', which is not in the asset container 'email'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.")
-        ->and(fn (): array => CampaignCompiler::blocks([$image('private.jpg')]))->toThrow(InvalidArgumentException::class, "Block 0, an image, uses 'private.jpg' in the asset container 'email', which has no public URL. Give the container a public URL, or name one that has.");
+    expect(fn (): array => CampaignCompiler::blocks([['type' => 'email_heading', 'text' => 'Hi'], ['type' => 'email_image', 'asset' => 'gone.jpg', 'alt' => 'A']]))
+        ->toThrow(InvalidArgumentException::class, "Block 1, an image, uses 'gone.jpg', which is not in the asset container 'email'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
 });
 
 it('compiles the URL an editor can see when the container setting is removed, ignoring an asset the block kept', function (): void {

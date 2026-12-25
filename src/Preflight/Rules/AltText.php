@@ -9,7 +9,7 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 
 /**
- * Block a campaign with an image that has no alternative text, naming each one.
+ * Block a campaign with an image that has no alternative text and is not marked decorative, naming each one.
  *
  * It reads the blocks rather than the compiled HTML, so it names the image even
  * when the compiler refuses the campaign for it.
@@ -31,8 +31,8 @@ final readonly class AltText implements PreflightRule
             $type = $block['type'] ?? null;
             $alt = $block['alt'] ?? null;
             $text = $block['text'] ?? null;
-            if ($type === 'email_image' && (! is_string($alt) || trim($alt) === '')) {
-                $findings[] = "Block {$index}, an image, has no alternative text. Describe what the image shows.";
+            if ($type === 'email_image' && ($block['decorative'] ?? false) !== true && (! is_string($alt) || trim($alt) === '')) {
+                $findings[] = "Block {$index}, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.";
             } elseif ($type === 'text' && is_string($text) && preg_match('#<\s*img\b#i', $text) === 1) {
                 $findings[] = "Block {$index}'s rich text holds an image. Remove it and add the image as an image block with alternative text.";
             }
