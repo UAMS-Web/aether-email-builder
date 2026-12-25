@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder;
 
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Client\Factory;
 use InvalidArgumentException;
 use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
@@ -21,6 +22,8 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
+use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
+use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
 use UAMSWeb\Aether\EmailBuilder\Templates\TemplateBlueprints;
 
@@ -52,12 +55,15 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The add-on's Control Panel routes: a campaign's preview page, the email it frames, and its parts as downloads.
+     * The add-on's routes: in the Control Panel, a campaign's preview page, the email it frames, and its parts as
+     * downloads; under Statamic's action prefix, the public signup form's submission, its confirmation, the
+     * preference center and the unsubscribe landings.
      *
      * @var array<string, string>
      */
     protected $routes = [
         'cp' => __DIR__.'/../routes/cp.php',
+        'actions' => __DIR__.'/../routes/actions.php',
     ];
 
     /**
@@ -120,6 +126,14 @@ class ServiceProvider extends AddonServiceProvider
             $app->make(CampaignCompiler::class),
             $app->make(PreflightRules::class),
         ));
+
+        // Read the signup settings once, and reach Sendy with them
+        $this->app->singleton(SignupSettings::class, fn (): SignupSettings => SignupSettings::fromConfig(config('aether-email-builder.signup')));
+        $this->app->bind(SendyClient::class, function (Application $app): SendyClient {
+            $settings = $app->make(SignupSettings::class);
+
+            return new SendyClient($app->make(Factory::class), (string) $settings->sendyUrl, (string) $settings->apiKey);
+        });
 
         // Fill the set registry now, so a template registered from any provider's boot() can be
         // checked against it. The site's own config file is loaded by now; the add-on's default

@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Http\Client\Request as SendyRequest;
+use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Statamic\Facades\Antlers;
+use Statamic\StaticCaching\Replacers\CsrfTokenReplacer;
+
+require_once __DIR__.'/signup-helpers.php';
+
+/**
+ * The preference center and unsubscribe landings, reached by signed links, and the form tag that starts a signup.
+ *
+ * @command  vendor/bin/pest tests/Integration/SubscriberPagesTest.php
+ */
+beforeEach(function (): void {
+    signupConfigure();
+});
+
+afterEach(function (): void {
+    Carbon::setTestNow();
+});
+
+it('unsubscribes at once on a one-click POST that carries nothing but the signed link', function (): void {
+    signupFakeSendy();
+    $link = signupLinks()->unsubscribe('reader@example.org', 'default', ['news']);
+
+    $this->post($link, ['List-Unsubscribe' => 'One-Click'])->assertOk()->assertSee('You are unsubscribed')->assertSee('Monthly news');
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/unsubscribe' && $request->data() === ['email' => 'reader@example.org', 'list' => 'LIST-NEWS', 'boolean' => 'true']);
+});
+
+it('takes the one-click POST without a form token, while the form routes keep theirs', function (): void {
+    $excluded = fn (string $name): array => Route::getRoutes()->getByName($name)?->excludedMiddleware() ?? [];
+
+    expect($excluded('aether-email-builder.signup.unsubscribed'))->toContain(ValidateCsrfToken::class)
+        ->and($excluded('aether-email-builder.signup.submit'))->toBe([])
+        ->and($excluded('aether-email-builder.signup.confirmed'))->toBe([])
+        ->and($excluded('aether-email-builder.signup.preferences.update'))->toBe([]);
+});
+
+it('shows an unsubscribe page on opening the link, whose button posts to it, without unsubscribing', function (): void {
+    signupFakeSendy();
+    $link = signupLinks()->unsubscribe('reader@example.org', 'default', ['news']);
+
+    $this->get($link)->assertOk()->assertSee('Stop receiving Monthly news')->assertSee('/unsubscribe?token=', false)->assertSee('<form method="post" action="', false);
+
+    Http::assertNothingSent();
+});
+
+it('shows every allowed list in the preference center, ticked where the address is subscribed', function (): void {
+    signupFakeSendy(['LIST-NEWS' => 'Subscribed', 'LIST-EVENTS' => 'Unsubscribed']);
+
+    $page = $this->get(signupLinks()->preferences('reader@example.org', 'default'))->assertOk()->getContent();
+
+    expect($page)->toMatch('/value="news" checked/')->toContain('Event invitations')->not->toMatch('/value="events" checked/');
+});
+
+it('joins the lists ticked and leaves the lists unticked, recording the join as consent', function (): void {
+    signupFakeSendy(['LIST-NEWS' => 'Subscribed', 'LIST-EVENTS' => 'Not subscribed']);
+    Carbon::setTestNow('2026-12-24 12:00:00');
+    $token = signupToken(signupLinks()->preferences('reader@example.org', 'default'));
+
+    $this->post(route('aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['events']])->assertOk()->assertSee('Your subscriptions are saved.');
+
+    Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/unsubscribe' && $request['list'] === 'LIST-NEWS');
+    Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/subscribe' && $request['list'] === 'LIST-EVENTS'
+        && $request['silent'] === 'true' && $request['SignupConfirmedAt'] === '2026-12-24T12:00:00+00:00' && $request['SignupSite'] === 'default');
+});
+
+it('leaves a bounced or complained list alone, and offers it disabled', function (): void {
+    signupFakeSendy(['LIST-NEWS' => 'Bounced', 'LIST-EVENTS' => 'Subscribed']);
+    $link = signupLinks()->preferences('reader@example.org', 'default');
+
+    expect($this->get($link)->getContent())->toMatch('/value="news"\s+disabled/');
+    $this->post(route('aether-email-builder.signup.preferences.update'), ['token' => signupToken($link), 'lists' => ['news', 'events']])->assertOk();
+
+    Http::assertNotSent(fn (SendyRequest $request): bool => ! str_ends_with($request->url(), 'subscription-status.php'));
+});
+
+it('renders the pages in the sending site\'s brand, with the parent entity\'s lockup', function (): void {
+    signupFakeSendy();
+    config(['aether-email-builder.brand.default' => [
+        'logo_url' => 'https://cdn.example.org/clinic.png',
+        'logo_alt' => 'Example Clinic',
+        'parent_name' => 'Example Health System',
+        'parent_logo_url' => 'https://cdn.example.org/parent.png',
+        'postal_address' => ['1 Main Street', 'Little Rock, AR 72205'],
+    ]]);
+
+    foreach ([signupLinks()->preferences('reader@example.org', 'default'), signupLinks()->unsubscribe('reader@example.org', 'default', ['news']), signupLinks()->cancel('default')] as $link) {
+        $this->get($link)->assertOk()
+            ->assertSee('<img src="https://cdn.example.org/clinic.png" alt="Example Clinic">', false)
+            ->assertSee('<img src="https://cdn.example.org/parent.png" alt="Example Health System">', false)
+            ->assertSee('1 Main Street<br>Little Rock, AR 72205', false);
+    }
+});
+
+it('refuses a changed, expired or misused preference or unsubscribe link with a branded page', function (): void {
+    signupFakeSendy();
+    $preferences = signupLinks()->preferences('reader@example.org', 'default');
+    $unsubscribe = signupLinks()->unsubscribe('reader@example.org', 'default', ['news']);
+
+    $this->get($preferences.'x')->assertStatus(403)->assertSee('This link does not work');
+    $this->post(route('aether-email-builder.signup.unsubscribed', ['token' => signupToken($preferences)]))->assertStatus(403);
+    $this->get(route('aether-email-builder.signup.unsubscribe', ['token' => signupToken(signupLinks()->cancel('default'))]))->assertStatus(403);
+
+    Carbon::setTestNow(Carbon::now()->addDays(366));
+    $this->post($unsubscribe)->assertStatus(410)->assertSee('This link has expired');
+    $this->get($preferences)->assertStatus(410);
+
+    Http::assertNothingSent();
+});
+
+it('renders a form posting the lists, the site, the page and an empty honeypot', function (): void {
+    $html = (string) Antlers::parse('{{ campaigns:form lists="news|events" button="Join" }}');
+
+    expect($html)->toContain('action="'.route('aether-email-builder.signup.submit').'"')
+        ->toContain('name="_token" value="'.csrf_token().'"')
+        ->toContain('name="lists[]" value="news"', 'name="lists[]" value="events"', 'name="site" value="default"')
+        ->toContain('name="aeb_website" value="" tabindex="-1"', '<label for="', 'type="email"', '>Join</button>');
+});
+
+it('refuses a form naming no list, or a list not on the allow-list', function (string $tag): void {
+    expect(fn () => (string) Antlers::parse($tag))->toThrow(InvalidArgumentException::class);
+})->with([
+    'no list' => ['{{ campaigns:form }}'],
+    'unknown list' => ['{{ campaigns:form lists="news|staff-only" }}'],
+]);
+
+it('keeps the form token fresh on a statically cached page, as Statamic does for its own forms', function (): void {
+    $html = (string) Antlers::parse('{{ campaigns:form lists="news" }}');
+    $replacer = new CsrfTokenReplacer;
+
+    // Caching swaps the token for Statamic's placeholder, and serving the cached page puts the current token back
+    $cached = new Response($html);
+    $replacer->prepareResponseToCache($cached, new Response($html));
+    expect($cached->getContent())->not->toContain(csrf_token())->toContain(CsrfTokenReplacer::REPLACEMENT);
+
+    session()->regenerateToken();
+    $served = new Response((string) $cached->getContent());
+    $replacer->replaceInCachedResponse($served);
+    expect($served->getContent())->toContain('name="_token" value="'.csrf_token().'"');
+});

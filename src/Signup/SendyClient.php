@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Signup;
+
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Response;
+
+/**
+ * Subscribes and unsubscribes an address through Sendy's API, and reads its status on a list.
+ *
+ * Sendy holds the subscriber; this client passes an address through and keeps nothing. An
+ * error it raises names the list and Sendy's answer, never the address.
+ *
+ * @see https://sendy.co/api
+ */
+final readonly class SendyClient
+{
+    /**
+     * The statuses after which a list cannot be rejoined from a form or the preference center.
+     *
+     * @var list<string>
+     */
+    public const array BLOCKED_STATUSES = ['Bounced', 'Soft bounced', 'Complained'];
+
+    /**
+     * The client.
+     *
+     * @param  Factory  $http  The HTTP client factory.
+     * @param  string  $url  The Sendy installation's base address, without a trailing slash.
+     * @param  string  $apiKey  The Sendy API key.
+     */
+    public function __construct(
+        private Factory $http,
+        private string $url,
+        private string $apiKey,
+    ) {}
+
+    /**
+     * Subscribe an address to a list as single opt-in, its consent already confirmed.
+     *
+     * An address already on the list is left as it is.
+     *
+     * @param  string  $email  The address.
+     * @param  string  $listId  The Sendy list ID.
+     * @param  string  $name  The subscriber's name, or an empty string.
+     * @param  array<string, string>  $fields  Custom field values, by the field's personalization tag.
+     * @param  string|null  $ip  The address the signup came from.
+     * @param  string|null  $referrer  The page the signup came from.
+     *
+     * @throws SendyException When Sendy cannot be reached or refuses the subscription.
+     */
+    public function subscribe(string $email, string $listId, string $name = '', array $fields = [], ?string $ip = null, ?string $referrer = null): void
+    {
+        $answer = $this->post('/subscribe', [
+            ...$fields,
+            'api_key' => $this->apiKey,
+            'email' => $email,
+            'list' => $listId,
+            'name' => $name,
+            'ipaddress' => $ip ?? '',
+            'referrer' => $referrer ?? '',
+            'silent' => 'true',
+            'boolean' => 'true',
+        ], $listId);
+
+        if (! self::succeeded($answer) && $answer !== 'Already subscribed.') {
+            throw new SendyException("Sendy refused a subscription to the list '{$listId}': {$answer}");
+        }
+    }
+
+    /**
+     * Unsubscribe an address from a list. An address not on the list is left as it is.
+     *
+     * @param  string  $email  The address.
+     * @param  string  $listId  The Sendy list ID.
+     *
+     * @throws SendyException When Sendy cannot be reached or refuses the request.
+     */
+    public function unsubscribe(string $email, string $listId): void
+    {
+        $answer = $this->post('/unsubscribe', ['email' => $email, 'list' => $listId, 'boolean' => 'true'], $listId);
+
+        if (! self::succeeded($answer) && $answer !== 'Email does not exist.') {
+            throw new SendyException("Sendy refused an unsubscribe from the list '{$listId}': {$answer}");
+        }
+    }
+
+    /**
+     * Read an address's status on a list: one of Sendy's statuses, or `Not subscribed` when it is not on the list.
+     *
+     * @param  string  $email  The address.
+     * @param  string  $listId  The Sendy list ID.
+     *
+     * @throws SendyException When Sendy cannot be reached or answers with an error.
+     */
+    public function status(string $email, string $listId): string
+    {
+        $answer = $this->post('/api/subscribers/subscription-status.php', ['api_key' => $this->apiKey, 'email' => $email, 'list_id' => $listId], $listId);
+
+        return match ($answer) {
+            'Subscribed', 'Unsubscribed', 'Unconfirmed', 'Bounced', 'Soft bounced', 'Complained' => $answer,
+            'Email does not exist in list' => 'Not subscribed',
+            default => throw new SendyException("Sendy could not read a status on the list '{$listId}': {$answer}"),
+        };
+    }
+
+    /**
+     * Post a form to Sendy and return its plain-text answer.
+     *
+     * @param  string  $path  The endpoint, from the installation's base address.
+     * @param  array<string, string>  $form  The form fields.
+     * @param  string  $listId  The list, for an error message.
+     *
+     * @throws SendyException When Sendy cannot be reached or answers with an HTTP error.
+     */
+    private function post(string $path, array $form, string $listId): string
+    {
+        try {
+            $response = $this->http->asForm()->timeout(15)->post($this->url.$path, $form);
+        } catch (ConnectionException $exception) {
+            throw new SendyException("Sendy could not be reached for the list '{$listId}'.", previous: $exception);
+        }
+
+        if (! $response instanceof Response || ! $response->successful()) {
+            $status = $response instanceof Response ? $response->status() : 'no response';
+
+            throw new SendyException("Sendy answered HTTP {$status} for the list '{$listId}'.");
+        }
+
+        return trim($response->body());
+    }
+
+    /**
+     * Whether a plain-text answer is Sendy's success.
+     */
+    private static function succeeded(string $answer): bool
+    {
+        return $answer === '1' || $answer === 'true';
+    }
+}

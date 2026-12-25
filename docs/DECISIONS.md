@@ -177,3 +177,15 @@ The email content field also preloads each set's new values and defaults on a sa
 **Downloads.** The compiled HTML and text download whatever the preflight result, each stamped as a preview: a banner in the HTML like the test send's, a notice before the text, and the sample unsubscribe address in place of the placeholder in both. Josh ruled on this on #7, against the export-only path the #14 entry rejected; the stamping is shared with the test send.
 
 **Rejected.** A Vue component with tabs and a resizable frame: more code and a build step, for no choice a link cannot make. Setting `color-scheme` on the frame element to reach the email's media query: browsers differ on whether a framed document follows it, and the server-side switch is the same in every browser. Downloading only when preflight has no blockers: reviewers of a draft could not download it. Downloading the files unchanged: a campaign could leave the app without the preflight gate.
+
+## 2026-12-24: A pending signup lives in its signed confirmation link, not in Sendy (#19)
+
+**Decision.** A signup form submission sends a confirmation email compiled by the campaign compiler, in the sending site's brand, and sends nothing to Sendy. The address, the list handles and the consent record travel only inside the confirmation link, encrypted and HMAC-signed with the application key and expiring. Pressing Confirm on the link's page subscribes the address through Sendy's `/subscribe` with `silent=true`, writing the consent record (submission and confirmation times, site, list IDs) to configured Sendy custom fields and the source page and IP address to Sendy's own `referrer` and `ipaddress`. Until #18's list registry exists, a form's lists are checked against a configured allow-list. Sendy's `gdpr` flag is left unset. Josh ruled on this on #19.
+
+**Why.** Sendy's API documents no way to hold an unconfirmed subscriber without sending Sendy's own confirmation email; its one double opt-in control, `silent`, skips confirmation. Holding the pending state in the link keeps the confirmation email under the compiler's guardrails, stores no address in the add-on, and makes it impossible for an unconfirmed address to receive a send, whatever a Sendy list's settings.
+
+**Also.** Opening the confirmation link shows a page whose button confirms, so a mail scanner that opens every link cannot confirm an address. An unsubscribe link unsubscribes on a `POST` with no form token, the RFC 8058 one-click target; opening it shows a page whose button sends that `POST`.
+
+**Rejected.** Subscribing to a Sendy double opt-in list at submission: Sendy then sends its own confirmation email, which the compiler and its guardrails never touch, and the guarantee that no unconfirmed address is sent to would depend on each list's settings in Sendy.
+
+**Residual.** The address sits encrypted inside the emailed link until the link expires.
