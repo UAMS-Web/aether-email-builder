@@ -252,6 +252,13 @@ it('logs a send by its identifiers, never its message, and keeps the record', fu
         /** @var list<array{string, array<mixed>}> */
         public array $lines = [];
 
+        /**
+         * Keep a log line.
+         *
+         * @param  mixed  $level  The level.
+         * @param  string|Stringable  $message  The message.
+         * @param  array<mixed>  $context  The context.
+         */
         public function log($level, string|Stringable $message, array $context = []): void
         {
             $this->lines[] = [(string) $message, $context];
