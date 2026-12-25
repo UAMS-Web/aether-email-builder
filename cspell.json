@@ -22,7 +22,9 @@
         // VML's `v:roundrect` element, which the compiler test asserts is absent from the button.
         { "filename": "tests/Integration/EmailCompilerTest.php", "words": ["roundrect"] },
         // An email testing service the rendering decision prices, a name that cannot be reworded.
-        { "filename": "docs/DECISIONS.md", "words": ["Mailosaur"] }
+        { "filename": "docs/DECISIONS.md", "words": ["Mailosaur"] },
+        // Statamic's `resources/fieldsets` directory, a path the release check's `git diff` names.
+        { "filename": "docs/DEVELOPMENT.md", "words": ["fieldsets"] }
     ],
     // scripts/spell.mjs reads files with --dot so .github/ and .githooks/ are checked, which also makes
     // every other dot-path reachable. Each exclusion below is deliberate.
