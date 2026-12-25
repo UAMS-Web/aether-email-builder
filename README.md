@@ -127,7 +127,7 @@ A campaign greets each recipient by name with a merge tag, written in any text o
 | `{{ first_name }}` | The recipient's first name. | `there` |
 | `{{ site_name }}` | The name of the site the campaign is sent from. | `us` |
 
-Saving a campaign whose content uses a tag that is not registered fails, naming the tag and the field, so no email goes out with a tag nobody fills. Compiling turns each registered tag into one placeholder, `%%merge:first_name%%`, in the subject, preheader, HTML part and plain-text part of the frozen message. The send fills every placeholder once per recipient through `MergeTagRegistry::fill()`, escaping the value in the HTML part; a recipient with no value for a tag gets the tag's fallback, never an empty string. The preview, its downloads and a test send show each tag's sample value.
+Saving a campaign whose title, subject, preheader or content uses a tag that is not registered fails, naming the tag and the field, so no email goes out with a tag nobody fills; so does a tag in a link's address, where a recipient's value would change the link. Compiling turns each registered tag into one placeholder, `%%merge:first_name%%`, in the subject, preheader, HTML part and plain-text part of the frozen message. The send fills every placeholder once per recipient through `MergeTagRegistry::fill()`, escaping the value in the HTML part; a recipient with no value for a tag gets the tag's fallback, never an empty string. The preview, its downloads and a test send show each tag's sample value.
 
 A host adds a tag from its own provider's `boot()`, with a handle, a description, a sample and a fallback:
 
