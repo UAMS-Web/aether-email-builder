@@ -100,4 +100,50 @@ return [
         'per_hour' => 10,
     ],
 
+    // The public signup form (`{{ campaigns:form }}`), its double opt-in, the preference center
+    // and the unsubscribe landings. The add-on never stores a subscriber's address: until the
+    // confirmation link is followed, the address exists only, encrypted, inside that link.
+    'signup' => [
+
+        // The Sendy installation's base address, such as https://sendy.example.org, and its API
+        // key (Sendy's Settings page). No signup is taken until both are set.
+        'sendy_url' => env('AETHER_EMAIL_BUILDER_SENDY_URL'),
+        'sendy_api_key' => env('AETHER_EMAIL_BUILDER_SENDY_API_KEY'),
+
+        // The lists a form may subscribe to, by a handle of your choosing, such as:
+        //
+        //     'news' => ['id' => 'the list ID Sendy shows under View all lists', 'label' => 'Monthly news'],
+        //
+        // A form names lists by handle; a handle not listed here is refused. The preference
+        // center offers every list here.
+        'lists' => [],
+
+        // The email template the confirmation email is compiled with, by handle.
+        'template' => 'newsletter',
+
+        // How long a confirmation link works, in hours, and a preference-center or unsubscribe
+        // link, in days. Each is a positive whole number.
+        'confirm_hours' => 48,
+        'link_days' => 365,
+
+        // The name of the form's hidden honeypot field. A submission that fills it in is
+        // answered as if it succeeded, and nothing is sent.
+        'honeypot' => 'aeb_website',
+
+        // The most submissions one IP address may make in a minute.
+        'per_minute' => 5,
+
+        // The Sendy custom fields the consent record is written to, by part. Each must exist
+        // on the list in Sendy, named by its personalization tag; set a part to null to leave
+        // it out. The source address and the IP address go in Sendy's own `referrer` and
+        // `ipaddress` fields.
+        'consent_fields' => [
+            'submitted_at' => 'SignupSubmittedAt',
+            'confirmed_at' => 'SignupConfirmedAt',
+            'site' => 'SignupSite',
+            'lists' => 'SignupLists',
+        ],
+
+    ],
+
 ];

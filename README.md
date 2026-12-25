@@ -220,6 +220,45 @@ A dispatcher hands a checked, compiled campaign to a sending service, after the 
 
 No other dispatcher is shipped. Neither is released yet, so the add-on sends nothing today. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
 
+## Signup forms and subscriber pages
+
+`{{ campaigns:form lists="news|events" }}` renders a subscription form for lists on the signup allow-list. It takes `lists` (handles separated by `|` or `,`), `name` (whether to ask for a name, default true) and `button` (the button's label). The form carries Laravel's form token, which Statamic's static cache replaces on each page it serves, as it does for Statamic's own forms, so the form works on a statically cached page.
+
+The signup is double opt-in, and the add-on stores no address at any step:
+
+1. A submission is checked (a valid address, lists on the allow-list, an empty honeypot field, a per-IP rate limit), then the add-on mails a confirmation email compiled by the campaign compiler in the sending site's brand. Nothing reaches Sendy. A filled-in honeypot is answered as a sent signup and sends nothing.
+2. The email's button is a signed, expiring confirmation link carrying the address and lists encrypted. Its page has a Confirm button, so a mail scanner that opens the link confirms nothing.
+3. Confirming subscribes the address in Sendy, single opt-in, with the consent record: the submission and confirmation times, site and list IDs in the Sendy custom fields `consent_fields` names, and the source page and IP address in Sendy's `referrer` and `ipaddress`.
+
+The email's footer link cancels the signup, which only says so: nothing was kept.
+
+The preference center and the unsubscribe landing are reached by signed links that `UAMSWeb\Aether\EmailBuilder\Signup\SubscriberLinks` builds for an address the caller knows (`preferences()` and `unsubscribe()`). An unsubscribe link unsubscribes on a `POST` with no form token, so it is the target of a mail client's one-click unsubscribe (RFC 8058); opening it shows a page whose button sends that `POST`. Every public page carries the sending site's brand, from the same brand resolver the compiler uses, and a changed or expired link gets a branded page saying so.
+
+No signup is taken until Sendy's address and API key are set:
+
+```php
+'signup' => [
+    'sendy_url' => env('AETHER_EMAIL_BUILDER_SENDY_URL'),
+    'sendy_api_key' => env('AETHER_EMAIL_BUILDER_SENDY_API_KEY'),
+    'lists' => [
+        'news' => ['id' => 'the list ID Sendy shows under View all lists', 'label' => 'Monthly news'],
+    ],
+    'template' => 'newsletter',
+    'confirm_hours' => 48,
+    'link_days' => 365,
+    'honeypot' => 'aeb_website',
+    'per_minute' => 5,
+    'consent_fields' => [
+        'submitted_at' => 'SignupSubmittedAt',
+        'confirmed_at' => 'SignupConfirmedAt',
+        'site' => 'SignupSite',
+        'lists' => 'SignupLists',
+    ],
+],
+```
+
+Create each consent field on the Sendy list, or set its part to `null`. Send the confirmation email through a mailer that sends at once: a queued mail is stored, address and all, until it is sent.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).

@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use UAMSWeb\Aether\EmailBuilder\Signup\InvalidLink;
+use UAMSWeb\Aether\EmailBuilder\Signup\PublicBrand;
+use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
+use UAMSWeb\Aether\EmailBuilder\Signup\SendyException;
+use UAMSWeb\Aether\EmailBuilder\Signup\SignedLinks;
+use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
+use UAMSWeb\Aether\EmailBuilder\Signup\SubscriberLinks;
+
+/**
+ * The preference center and the unsubscribe landings, reached by signed links that carry the address.
+ *
+ * An unsubscribe link answers a `POST` by unsubscribing at once, with no login, no
+ * confirmation and no form token, which is what a mail client's one-click unsubscribe
+ * (RFC 8058) sends. Opening it shows a page whose button sends the same `POST`.
+ */
+final class SubscriberController extends PublicPageController
+{
+    /**
+     * The controller.
+     *
+     * @param  PublicBrand  $brands  Resolves the sending site's brand.
+     * @param  SignupSettings  $settings  The signup settings.
+     * @param  SignedLinks  $signed  Opens the signed links.
+     * @param  SubscriberLinks  $links  Builds the signed links.
+     */
+    public function __construct(
+        PublicBrand $brands,
+        private readonly SignupSettings $settings,
+        private readonly SignedLinks $signed,
+        private readonly SubscriberLinks $links,
+    ) {
+        parent::__construct($brands);
+    }
+
+    /**
+     * Show the preference center: every allowed list, with the address's status on each.
+     */
+    public function preferences(Request $request, SendyClient $sendy): Response
+    {
+        $subscriber = $this->subscriber(SignedLinks::PREFERENCES, $request->query('token'));
+        if ($subscriber instanceof Response) {
+            return $subscriber;
+        }
+
+        return $this->preferencesPage($sendy, $subscriber, $request->string('token')->value());
+    }
+
+    /**
+     * Save the preference center: join the lists ticked, and leave the lists unticked.
+     *
+     * Joining a list from here is a fresh consent, recorded with this page as its source.
+     */
+    public function update(Request $request, SendyClient $sendy): Response
+    {
+        $token = $request->input('token');
+        $subscriber = $this->subscriber(SignedLinks::PREFERENCES, $token);
+        if ($subscriber instanceof Response) {
+            return $subscriber;
+        }
+
+        $wanted = array_filter((array) $request->input('lists', []), is_string(...));
+        $now = Carbon::now()->toIso8601String();
+
+        try {
+            foreach ($this->settings->lists as $handle => $list) {
+                $status = $sendy->status($subscriber['email'], $list['id']);
+                if (in_array($status, SendyClient::BLOCKED_STATUSES, true)) {
+                    continue;
+                }
+
+                $joins = in_array($handle, $wanted, true);
+                if ($joins && $status !== 'Subscribed') {
+                    $sendy->subscribe($subscriber['email'], $list['id'], '', $this->settings->consentRecord(['submitted_at' => $now, 'confirmed_at' => $now, 'site' => $subscriber['site'], 'lists' => $list['id']]), (string) $request->ip(), url()->to('/'));
+                } elseif (! $joins && $status === 'Subscribed') {
+                    $sendy->unsubscribe($subscriber['email'], $list['id']);
+                }
+            }
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
+        }
+
+        return $this->preferencesPage($sendy, $subscriber, is_string($token) ? $token : '', 'Your subscriptions are saved.');
+    }
+
+    /**
+     * Show the unsubscribe page of an unsubscribe link, whose button unsubscribes.
+     */
+    public function unsubscribePage(Request $request): Response
+    {
+        $subscriber = $this->subscriber(SignedLinks::UNSUBSCRIBE, $request->query('token'));
+        if ($subscriber instanceof Response) {
+            return $subscriber;
+        }
+
+        return $this->page('unsubscribe', $subscriber['site'], [
+            'action' => $request->fullUrl(),
+            'lists' => $this->labels($subscriber['lists']),
+        ]);
+    }
+
+    /**
+     * Unsubscribe the link's address from the link's lists, at once.
+     *
+     * This is the one-click unsubscribe target: it needs nothing but the signed link.
+     */
+    public function unsubscribe(Request $request, SendyClient $sendy): Response
+    {
+        $subscriber = $this->subscriber(SignedLinks::UNSUBSCRIBE, $request->query('token'));
+        if ($subscriber instanceof Response) {
+            return $subscriber;
+        }
+
+        // A list the link names that is no longer configured cannot be left, so say so rather
+        // than report an unsubscribe that did not happen
+        $unknown = array_values(array_filter($subscriber['lists'], fn (string $handle): bool => ! $this->settings->hasList($handle)));
+        if ($unknown !== []) {
+            Log::error('An unsubscribe link names lists that are not in the signup settings.', ['site' => $subscriber['site'], 'lists' => $unknown]);
+
+            return $this->message($subscriber['site'], 'We could not unsubscribe you', ['This link names a list we no longer have. Reply to any of our emails and we will remove you by hand.'], 409);
+        }
+
+        try {
+            foreach ($subscriber['lists'] as $handle) {
+                $sendy->unsubscribe($subscriber['email'], $this->settings->lists[$handle]['id']);
+            }
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
+        }
+
+        $labels = $this->labels($subscriber['lists']);
+
+        return $this->message($subscriber['site'], 'You are unsubscribed', [$labels === [] ? 'You will not receive these emails again.' : 'You will not receive '.implode(', ', $labels).' again.'], 200, [
+            'url' => $this->links->preferences($subscriber['email'], $subscriber['site']),
+            'label' => 'Manage your other subscriptions',
+        ]);
+    }
+
+    /**
+     * Open a link's token as a subscriber, or the page refusing it.
+     *
+     * @param  string  $purpose  The purpose the token must be sealed for.
+     * @param  mixed  $token  The token.
+     * @return array{email: string, site: string, lists: list<string>}|Response
+     */
+    private function subscriber(string $purpose, mixed $token): array|Response
+    {
+        if (! $this->settings->isConfigured()) {
+            return $this->message(null, 'Subscriptions are not available', ['We cannot change subscriptions right now. Try again later.'], 503);
+        }
+
+        try {
+            $data = $this->signed->open($purpose, $token);
+        } catch (InvalidLink $invalidLink) {
+            return $this->refused($invalidLink);
+        }
+
+        $lists = $data['lists'] ?? [];
+        if (! is_string($data['email'] ?? null) || ! is_string($data['site'] ?? null) || ! is_array($lists)) {
+            return $this->refused(InvalidLink::tampered());
+        }
+
+        return ['email' => $data['email'], 'site' => $data['site'], 'lists' => array_values(array_filter($lists, is_string(...)))];
+    }
+
+    /**
+     * Render the preference center with the address's current status on each list.
+     *
+     * @param  array{email: string, site: string, lists: list<string>}  $subscriber  The subscriber.
+     */
+    private function preferencesPage(SendyClient $sendy, array $subscriber, string $token, ?string $notice = null): Response
+    {
+        $lists = [];
+        try {
+            foreach ($this->settings->lists as $handle => $list) {
+                $status = $sendy->status($subscriber['email'], $list['id']);
+                $lists[] = ['handle' => $handle, 'label' => $list['label'], 'subscribed' => $status === 'Subscribed', 'blocked' => in_array($status, SendyClient::BLOCKED_STATUSES, true)];
+            }
+        } catch (SendyException $sendyException) {
+            return $this->sendyFailed($subscriber['site'], $sendyException);
+        }
+
+        return $this->page('preferences', $subscriber['site'], ['token' => $token, 'lists' => $lists, 'notice' => $notice]);
+    }
+
+    /**
+     * The labels of list handles, as the settings name them.
+     *
+     * @param  list<string>  $lists  The list handles.
+     * @return list<string>
+     */
+    private function labels(array $lists): array
+    {
+        return array_values(array_map(fn (string $handle): string => $this->settings->lists[$handle]['label'], array_filter($lists, $this->settings->hasList(...))));
+    }
+
+    /**
+     * Log a Sendy failure, without the address, and render the page saying so.
+     */
+    private function sendyFailed(string $site, SendyException $exception): Response
+    {
+        Log::error('A subscription change could not be made in Sendy.', ['site' => $site, 'message' => $exception->getMessage()]);
+
+        return $this->message($site, 'We could not make that change', ['Something went wrong on our side. Try again later.'], 502);
+    }
+}

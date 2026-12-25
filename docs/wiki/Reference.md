@@ -10,6 +10,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | `preflight` | array | `subject_max_length` 60, `preheader_max_length` 100, `words_per_image` 50 | The limits the generic preflight rules warn at, each a positive whole number. |
 | `palette.light`, `palette.dark` | colors by token (`background`, `surface`, `text`, `heading`, `link`, `button`, `button_text`, `divider`), each `#rrggbb` | `[]` | Overrides the compiled email's colors in each mode; a text pair below 4.5:1 contrast is refused. |
 | `test_send` | `max_recipients` and `per_hour`, each a positive whole number | `max_recipients` 5, `per_hour` 10 | The most addresses one test send goes to, and the most test sends one user may make in an hour. Since v0.2.0. |
+| `signup` | `sendy_url`, `sendy_api_key`, `lists` (handle to `id` and `label`), `template`, `confirm_hours`, `link_days`, `honeypot`, `per_minute`, `consent_fields` | Sendy unset, no lists, `newsletter`, 48 hours, 365 days, `aeb_website`, 5 a minute | The signup form, its double opt-in and the subscriber pages; see the README's signup section. Since v0.2.0. |
 | `template_blueprint_directory` | a directory path, or `null` | `null` | Where the templates' blueprints are written; `null` uses `storage/framework/aether-email-builder/blueprints`. |
 
 The page builder's `aether-page-builder.sets.disabled` list also turns off an email set it names, because the page builder's registry applies it to every instance, including the add-on's own.
@@ -35,6 +36,10 @@ On Statamic before 6.45.0, the campaign blueprints load only with the patch `sta
 ## Campaign preview
 
 A campaign entry's actions include **Preview email**, which opens `cp/aether-email-builder/campaigns/{id}/preview`: the saved campaign's preflight result, its subject, and its compiled email in a sandbox frame or its plain-text part. A toolbar of links chooses the view, a desktop or 375-pixel mobile width, and a light or dark color scheme, and downloads the compiled HTML and plain text as files named from the campaign's slug, each stamped as a preview with a banner or notice and a sample unsubscribe address so it cannot be sent as it is (since v0.2.0). Only a user who may view the entry can open it, and the campaign collection needs no route. Save a change before previewing it; the page does not show unsaved edits.
+
+## Signup form and subscriber pages
+
+`{{ campaigns:form lists="news" }}` renders a subscription form for lists on the `signup.lists` allow-list (since v0.2.0). A submission mails a confirmation email compiled in the sending site's brand and sends nothing to Sendy; the address exists only, encrypted, inside the signed confirmation link. Confirming on that link's page subscribes the address in Sendy with its consent record. The public pages are under `/!/aether-email-builder/`: `signup/confirm`, `signup/cancel`, `preferences` and `unsubscribe`, each reached by a signed, expiring link; `POST unsubscribe` is the one-click unsubscribe target and needs no form token.
 
 ## Example
 
