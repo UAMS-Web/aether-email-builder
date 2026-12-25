@@ -26,12 +26,14 @@ final readonly class LinkSettings
      *
      * @param  string|null  $base  The site's absolute address, which a relative link is resolved against; null to leave relative links as they are.
      * @param  array<string, string>  $utm  The UTM parameters added to every tracked web link, keyed by name; empty to add none.
+     * @param  list<string>  $placeholders  The sending service's placeholders, such as `[unsubscribe]`, which a link may be and which are left as written.
      *
      * @throws InvalidArgumentException When the address is not absolute, or a UTM value is unknown or blank.
      */
     public function __construct(
         public ?string $base = null,
         public array $utm = [],
+        public array $placeholders = ['[unsubscribe]', '[webversion]'],
     ) {
         if ($base !== null && preg_match('#\Ahttps?://[^/\s?\#]+#i', $base) !== 1) {
             throw new InvalidArgumentException("The site address '{$base}' is not an absolute http or https address.");

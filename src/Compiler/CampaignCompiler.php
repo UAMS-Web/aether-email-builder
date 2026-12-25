@@ -106,7 +106,7 @@ final readonly class CampaignCompiler
             'utm_source' => $text('utm_source') !== '' ? $text('utm_source') : $defaults['utm_source'],
             'utm_medium' => $text('utm_medium') !== '' ? $text('utm_medium') : $defaults['utm_medium'],
             'utm_campaign' => $campaignHandle,
-        ]);
+        ], [$this->unsubscribe, '[webversion]']);
 
         return new CampaignSource(
             $template,

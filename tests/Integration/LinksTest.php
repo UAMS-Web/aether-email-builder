@@ -107,6 +107,7 @@ it('resolves relative and entry links against the site, and tags every web link,
     'a query and fragment' => ['https://other.example.com/page?id=4#hours', 'https://other.example.com/page?id=4&'.linksQuery().'#hours'],
     'its own campaign value' => ['https://other.example.com/?utm_campaign=mine', 'https://other.example.com/?utm_campaign=mine&utm_source=newsletter&utm_medium=email'],
     'a mailto link' => ['mailto:clinic@example.org', 'mailto:clinic@example.org'],
+    'an encoded query' => ['https://other.example.com/?a=1&b=2', 'https://other.example.com/?a=1&b=2&'.linksQuery()],
 ]);
 
 it('resolves a path against a site that lives under a path', function (): void {
@@ -249,4 +250,68 @@ it('blocks a message with more than one unsubscribe link, and passes one with ex
 
     $compiled = app(CampaignCompiler::class)->compileSource(linksSource([]));
     expect(substr_count($compiled->html->html, 'href="[unsubscribe]"'))->toBe(1);
+});
+
+it('leaves an address that lost its scheme unresolved, and blocks it', function (string $href): void {
+    expect(LinkPass::url($href, linksSettings()))->toBe($href)
+        ->and(linksFindings([linksText($href)]))->toBe(["generic.links blocker: Block 2's rich-text link 'the clinic hours' goes to '{$href}', which is not an absolute https, mailto or tel address."]);
+})->with(['www.example.org/clinics', 'example.org', 'clinic@example.org']);
+
+it('passes ordinary addresses the stricter checks must not catch', function (string $href): void {
+    expect(linksFindings([linksText($href)]))->toBe([]);
+})->with([
+    'a bracketed query key' => 'https://example.org/events?filter[type]=clinic',
+    'an IPv6 host' => 'https://[2001:db8::1]/clinic',
+    'a non-ASCII path' => 'https://example.org/español/clinic',
+    'a mailto with a subject' => 'mailto:clinic@example.org?subject=Clinic hours',
+    'a tel link' => 'tel:+15015551234',
+]);
+
+it('compiles a tel button', function (): void {
+    expect(linksFindings([['type' => 'email_button', 'label' => 'Call the clinic', 'url' => 'tel:+15015551234']]))->toBe([]);
+});
+
+it("leaves a host's own unsubscribe placeholder as written, and counts it", function (): void {
+    $settings = new LinkSettings('https://example.org/', ['utm_source' => 'newsletter'], ['*|UNSUBSCRIBE|*']);
+
+    expect(LinkPass::url('*|UNSUBSCRIBE|*', $settings))->toBe('*|UNSUBSCRIBE|*');
+});
+
+it('checks the content a localized campaign inherits from its origin', function (): void {
+    $pages = Collection::make('pages');
+    Blink::put('collection-pages', $pages);
+    $draft = Entry::make();
+    if (! $draft instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $draft->id('aeb-draft-2');
+    $draft->collection($pages);
+    $draft->published(false);
+    $draft->data(['title' => 'Clinic hours']);
+
+    $collection = Collection::make('campaigns');
+    Blink::put('collection-campaigns', $collection);
+    $origin = Entry::make();
+    $localization = Entry::make();
+    if (! $origin instanceof EntryObject || ! $localization instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $origin->id('aeb-origin');
+    $origin->collection($collection);
+    $origin->blueprint('newsletter');
+    $origin->data(['email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'statamic://entry::aeb-draft-2']]], 'text' => 'the clinic hours']]]]]);
+
+    $localization->collection($collection);
+    $localization->blueprint('newsletter');
+    $localization->id('aeb-localization');
+    $localization->origin($origin);
+    Blink::put('origin-Entry-aeb-localization', $origin);
+    $mock = Entry::partialMock();
+    $mock->shouldReceive('find')->with('aeb-draft-2')->andReturn($draft);
+    $mock->shouldReceive('find')->with('aeb-origin')->andReturn($origin);
+
+    expect(linksOf(app(CampaignPreflight::class)->checkSource(linksSource([linksText('/pages/clinic-hours')]), $localization)))
+        ->toBe(["generic.links blocker: Block 0's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
 });

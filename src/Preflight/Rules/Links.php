@@ -49,7 +49,7 @@ final readonly class Links implements PreflightRule
         $written = LinkPass::links($campaign->source->blocks);
         $findings = [];
         foreach (LinkPass::links(LinkPass::apply($campaign->source->blocks, $campaign->source->links)) as $position => $link) {
-            $finding = self::finding(self::name($link), $link['url'], $written[$position]['url'] ?? $link['url'], $campaign->unsubscribe);
+            $finding = self::finding(self::name($link), $link['url'], $written[$position]['url'] ?? $link['url'], [$campaign->unsubscribe, ...$campaign->source->links->placeholders]);
             if ($finding instanceof Finding) {
                 $findings[] = $finding;
             }
@@ -64,9 +64,9 @@ final readonly class Links implements PreflightRule
      * @param  string  $name  How the finding names the link.
      * @param  string  $url  The link's address, as the link pass wrote it.
      * @param  string  $written  The link's address, as the author wrote it, which the finding quotes.
-     * @param  string  $unsubscribe  The unsubscribe placeholder the sending service fills.
+     * @param  list<string>  $placeholders  The sending service's placeholders, which a link may be.
      */
-    private static function finding(string $name, string $url, string $written, string $unsubscribe): ?Finding
+    private static function finding(string $name, string $url, string $written, array $placeholders): ?Finding
     {
         $address = trim($url);
         if ($address === '') {
@@ -79,19 +79,19 @@ final readonly class Links implements PreflightRule
         }
 
         // The sending service's own placeholders are links it fills, the same for every reader
-        if (in_array($address, [$unsubscribe, '[webversion]'], true)) {
+        if (in_array($address, $placeholders, true)) {
             return null;
         }
 
-        if (str_contains($address, '%%merge:') || str_contains($address, '{{') || preg_match('/\[[^\]\s]+\]/', $address) === 1) {
+        if (str_contains($address, '%%merge:') || str_contains($address, '{{') || preg_match('/(?<![\w\]])\[[a-z][\w ]*(?:,fallback=[^\]]*)?\]/i', $address) === 1) {
             return Finding::blocker(self::ID, "{$name} carries a per-recipient value ({$written}). Link to the same address for every reader.", self::AGGREGATE);
         }
 
-        if (preg_match('/\A(?:mailto|tel):\S+\z/i', $address) === 1 || str_starts_with($address, '#')) {
+        if (preg_match('/\A(?:mailto|tel):\S/i', $address) === 1 || str_starts_with($address, '#')) {
             return null;
         }
 
-        if (preg_match('#\Ahttps?://#i', $address) !== 1 || filter_var($address, FILTER_VALIDATE_URL) === false) {
+        if (preg_match('#\Ahttps?://#i', $address) !== 1 || filter_var(self::ascii($address), FILTER_VALIDATE_URL) === false) {
             return Finding::blocker(self::ID, "{$name} goes to '{$written}', which is not an absolute https, mailto or tel address.", self::ABSOLUTE);
         }
 
@@ -114,7 +114,7 @@ final readonly class Links implements PreflightRule
      */
     private function unpublished(PreflightCampaign $campaign): array
     {
-        $nodes = $campaign->entry?->get(TemplateBlueprints::CONTENT_FIELD);
+        $nodes = $campaign->entry?->value(TemplateBlueprints::CONTENT_FIELD);
         if (! is_array($nodes)) {
             return [];
         }
@@ -143,10 +143,15 @@ final readonly class Links implements PreflightRule
             }
 
             foreach (self::entryLinks($node) as $id) {
+                // Read the localization in the campaign's site, which is the one Bard links to
                 $entry = Entry::find($id);
                 if (! $entry instanceof EntryObject) {
                     continue;
                 }
+
+                $locale = $campaign->entry->locale();
+                $localized = is_string($locale) ? $entry->in($locale) : null;
+                $entry = $localized instanceof EntryObject ? $localized : $entry;
 
                 $status = $entry->status();
                 if (is_string($status) && $status !== 'published') {
@@ -176,6 +181,16 @@ final readonly class Links implements PreflightRule
         });
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * An address with each character outside ASCII percent-encoded, as a browser sends it, so the URL check reads it.
+     *
+     * @param  string  $address  The address.
+     */
+    private static function ascii(string $address): string
+    {
+        return (string) preg_replace_callback('/[^\x00-\x7F]+/', fn (array $match): string => rawurlencode($match[0]), $address);
     }
 
     /**

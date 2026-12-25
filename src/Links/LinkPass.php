@@ -105,7 +105,12 @@ final class LinkPass
     {
         // Leave an empty link, an anchor and a sending-service placeholder for the preflight rules
         $resolved = trim($url);
-        if ($resolved === '' || str_starts_with($resolved, '#') || str_starts_with($resolved, '[')) {
+        if ($resolved === '' || str_starts_with($resolved, '#') || str_starts_with($resolved, '[') || in_array($resolved, $settings->placeholders, true)) {
+            return $url;
+        }
+
+        // Leave an address that lost its scheme, such as `www.example.org/page` or an email address, for the rules to block
+        if (preg_match('/\A[a-z][a-z0-9+.-]*:/i', $resolved) !== 1 && preg_match('#\A(?:[^/?\#]*@|[^/?\#]+\.[a-z]{2,}(?:[/?\#:]|\z))#i', $resolved) === 1) {
             return $url;
         }
 
