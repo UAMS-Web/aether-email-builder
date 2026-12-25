@@ -151,9 +151,11 @@ it('refuses a changed, expired or misused preference or unsubscribe link with a 
     Http::assertNothingSent();
 });
 
+// A template is trusted Antlers; parsed as user data (the default), every tag not on Statamic's
+// safe list renders nothing, so these tests parse as a template does
 it('renders a form posting the lists, the site, the page and an empty honeypot', function (): void {
     session()->regenerateToken();
-    $html = (string) Antlers::parse('{{ campaigns:form lists="news|events" button="Join" }}');
+    $html = (string) Antlers::parse('{{ campaigns:form lists="news|events" button="Join" }}', [], true);
 
     expect($html)->toContain('action="'.route('statamic.aether-email-builder.signup.submit').'"')
         ->toContain('name="_token" value="'.csrf_token().'"')
@@ -162,7 +164,7 @@ it('renders a form posting the lists, the site, the page and an empty honeypot',
 });
 
 it('refuses a form naming no list, or a list not on the allow-list', function (string $tag): void {
-    expect(fn (): string => (string) Antlers::parse($tag))->toThrow(InvalidArgumentException::class);
+    expect(fn (): string => (string) Antlers::parse($tag, [], true))->toThrow(InvalidArgumentException::class);
 })->with([
     'no list' => ['{{ campaigns:form }}'],
     'unknown list' => ['{{ campaigns:form lists="news|staff-only" }}'],
@@ -170,7 +172,7 @@ it('refuses a form naming no list, or a list not on the allow-list', function (s
 
 it('keeps the form token fresh on a statically cached page, as Statamic does for its own forms', function (): void {
     session()->regenerateToken();
-    $html = (string) Antlers::parse('{{ campaigns:form lists="news" }}');
+    $html = (string) Antlers::parse('{{ campaigns:form lists="news" }}', [], true);
     $replacer = new CsrfTokenReplacer;
 
     // Caching swaps the token for Statamic's placeholder, and serving the cached page puts the current token back
