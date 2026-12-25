@@ -8,6 +8,7 @@ use Illuminate\Http\Response;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Statamic\Facades\Antlers;
 use Statamic\StaticCaching\Replacers\CsrfTokenReplacer;
@@ -115,6 +116,44 @@ it('leaves a bounced or complained list alone, and offers it disabled', function
     $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => signupToken($link), 'lists' => ['news', 'events']])->assertOk();
 
     Http::assertNotSent(fn (SendyRequest $request): bool => ! str_ends_with($request->url(), 'subscription-status.php'));
+});
+
+it('names a list Sendy refuses the address on, saves the other changes, and logs nothing', function (string $answer): void {
+    signupFakeAnswers(['LIST-NEWS' => ['Email does not exist in list', $answer], 'LIST-EVENTS' => ['Subscribed', '1']]);
+    $log = Log::spy();
+    $token = signupToken(signupLinks()->preferences('reader@example.org', 'default'));
+
+    $page = $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['news']])->assertOk()
+        ->assertSee('Your subscriptions are saved.')
+        ->assertSee('This address cannot join Monthly news:')
+        ->assertSee('Contact us if you think this is a mistake.');
+
+    expect((string) $page->getContent())->not->toContain('Try again later.')->not->toContain('Event invitations:');
+    Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/unsubscribe' && $request['list'] === 'LIST-EVENTS');
+    $log->shouldNotHaveReceived('error');
+})->with(['Bounced email address.', 'Email is suppressed.', 'Invalid email address.']);
+
+it('names every refused list, and joins the lists that are not refused', function (): void {
+    signupConfigure(['lists' => ['news' => ['id' => 'LIST-NEWS', 'label' => 'Monthly news'], 'events' => ['id' => 'LIST-EVENTS', 'label' => 'Event invitations'], 'alerts' => ['id' => 'LIST-ALERTS', 'label' => 'Alerts']]]);
+    signupFakeAnswers(['LIST-NEWS' => ['Email does not exist in list', 'Email is suppressed.'], 'LIST-ALERTS' => ['Email does not exist in list', 'Bounced email address.']]);
+    $token = signupToken(signupLinks()->preferences('reader@example.org', 'default'));
+
+    $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['news', 'events', 'alerts']])->assertOk()
+        ->assertSee('This address cannot join Monthly news, Alerts:');
+
+    Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/subscribe' && $request['list'] === 'LIST-EVENTS');
+});
+
+it('still logs and answers 502 when Sendy fails on our side during a save', function (): void {
+    signupFakeAnswers(['LIST-NEWS' => ['Email does not exist in list', 'Invalid list ID.']]);
+    $log = Log::spy();
+    $token = signupToken(signupLinks()->preferences('reader@example.org', 'default'));
+
+    $page = $this->post(route('statamic.aether-email-builder.signup.preferences.update'), ['token' => $token, 'lists' => ['news']])->assertStatus(502)
+        ->assertSee('Try again later.');
+
+    expect((string) $page->getContent())->not->toContain('cannot join');
+    $log->shouldHaveReceived('error')->once();
 });
 
 it("renders the pages in the sending site's brand, with the parent entity's lockup", function (): void {

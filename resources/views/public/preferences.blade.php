@@ -3,8 +3,12 @@
 
 @section('content')
 <h1>Your subscriptions</h1>
-@if ($notice)
-<p class="aeb-notice" role="status">{{ $notice }}</p>
+@if ($notices !== [])
+<div class="aeb-notice" role="status">
+@foreach ($notices as $notice)
+<p>{{ $notice }}</p>
+@endforeach
+</div>
 @endif
 <form method="post" action="{{ route('statamic.aether-email-builder.signup.preferences.update') }}">
 <input type="hidden" name="token" value="{{ $token }}">

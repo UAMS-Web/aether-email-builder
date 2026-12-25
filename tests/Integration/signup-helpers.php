@@ -66,6 +66,22 @@ function signupFakeSendy(array $statuses = []): void
 }
 
 /**
+ * Fake Sendy with a status and a subscription answer for each list.
+ *
+ * @param  array<string, array{0: string, 1: string}>  $answers  The status answer and the subscription answer, by list ID.
+ */
+function signupFakeAnswers(array $answers): void
+{
+    Http::fake(function (Request $request) use ($answers) {
+        $data = $request->data();
+        $list = $data['list_id'] ?? $data['list'] ?? null;
+        [$status, $subscribe] = is_string($list) && isset($answers[$list]) ? $answers[$list] : ['Email does not exist in list', '1'];
+
+        return Http::response(str_ends_with($request->url(), '/subscription-status.php') ? $status : $subscribe);
+    });
+}
+
+/**
  * The signed links, as the application builds them.
  */
 function signupLinks(): SubscriberLinks
