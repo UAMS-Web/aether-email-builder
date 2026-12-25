@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
+use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory;
 use InvalidArgumentException;
+use Psr\Log\LoggerInterface;
 use Statamic\Actions\Action;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
@@ -21,6 +23,9 @@ use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
@@ -152,6 +157,9 @@ class ServiceProvider extends AddonServiceProvider
             return new SendyClient($app->make(Factory::class), (string) $settings->sendyUrl, (string) $settings->apiKey);
         });
 
+        // Hand frozen sends to the configured dispatcher, unless the host binds its own
+        $this->app->bindIf(CampaignDispatcher::class, fn (Application $app): CampaignDispatcher => self::dispatcher($app));
+
         // Fill the set registry now, so a template registered from any provider's boot() can be
         // checked against it. The site's own config file is loaded by now; the add-on's default
         // for the list, merged later, is empty.
@@ -236,6 +244,25 @@ class ServiceProvider extends AddonServiceProvider
     }
 
     /**
+     * The dispatcher the `sending.dispatcher` config names.
+     *
+     * @param  Application  $app  The application.
+     *
+     * @throws InvalidArgumentException When the config names no dispatcher the add-on ships, or a Sendy setting is not text.
+     */
+    public static function dispatcher(Application $app): CampaignDispatcher
+    {
+        $sending = config('aether-email-builder.sending');
+        $sending = is_array($sending) ? $sending : [];
+
+        return match ($sending['dispatcher'] ?? 'sendy') {
+            'log' => new LogDispatcher($app->make(LoggerInterface::class)),
+            'sendy' => self::sendyDispatcher($app, $sending),
+            default => throw new InvalidArgumentException('The `aether-email-builder.sending.dispatcher` config must be `sendy` or `log`.'),
+        };
+    }
+
+    /**
      * The handle of the campaign collection.
      */
     public static function campaignCollection(): string
@@ -253,6 +280,34 @@ class ServiceProvider extends AddonServiceProvider
         $directory = config('aether-email-builder.template_blueprint_directory');
 
         return is_string($directory) && $directory !== '' ? rtrim($directory, '/\\') : storage_path('framework/aether-email-builder/blueprints');
+    }
+
+    /**
+     * The Sendy dispatcher, reaching the installation `signup` names.
+     *
+     * @param  Application  $app  The application.
+     * @param  array<mixed>  $sending  The `sending` config.
+     *
+     * @throws InvalidArgumentException When the merge field map or the timezone is not shaped as the config file describes.
+     */
+    private static function sendyDispatcher(Application $app, array $sending): SendyDispatcher
+    {
+        // Refuse a merge field map that is not Sendy field names by tag handle
+        $fields = $sending['sendy_merge_fields'] ?? [];
+        if (! is_array($fields) || array_filter($fields, static fn (mixed $field, mixed $handle): bool => ! is_string($handle) || ! is_string($field) || trim($field) === '', ARRAY_FILTER_USE_BOTH) !== []) {
+            throw new InvalidArgumentException('The `aether-email-builder.sending.sendy_merge_fields` config maps a merge tag handle to the Sendy field it reads.');
+        }
+
+        // Refuse a timezone PHP does not know
+        $timezone = $sending['sendy_timezone'] ?? 'UTC';
+        if (! is_string($timezone) || ! in_array($timezone, DateTimeZone::listIdentifiers(), true)) {
+            throw new InvalidArgumentException('The `aether-email-builder.sending.sendy_timezone` config must be a timezone, such as America/Chicago.');
+        }
+
+        /** @var array<string, string> $fields */
+        $settings = $app->make(SignupSettings::class);
+
+        return new SendyDispatcher($app->make(Factory::class), (string) $settings->sendyUrl, (string) $settings->apiKey, $app->make(MergeTagRegistry::class), $fields, $timezone);
     }
 
     /**

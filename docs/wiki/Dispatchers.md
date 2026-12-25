@@ -1,6 +1,6 @@
 A dispatcher hands a checked, compiled campaign to a sending service. This page is the contract every dispatcher keeps, so a host or a later release can add a service without changing the add-on, and the order in which the add-on's gate runs before any dispatcher is called.
 
-The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface arrives with the first of them. Until then nothing sends, and a campaign leaves the add-on only through its preview.
+The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy dispatcher and a log dispatcher exist; the approval step and the send action that call them are still to come, so nothing sends yet, and a campaign leaves the add-on only through its preview.
 
 ## The flow
 
@@ -26,7 +26,7 @@ The frozen send record, and nothing else. A dispatcher never reads the campaign 
 
 ## What a dispatcher must do
 
-- **Send the message unchanged.** Two changes are allowed. The dispatcher fills the merge tag placeholders once per recipient with `MergeTagRegistry::fill()`, which gives a tag's fallback for a missing value and leaves no placeholder. It also replaces the unsubscribe placeholder (`aether-email-builder.unsubscribe_placeholder`, `[unsubscribe]` by default) with the recipient's own unsubscribe link, when the service does not do that itself. Sendy does; the mailer dispatcher writes its own link.
+- **Send the message unchanged.** Two changes are allowed. The dispatcher fills the merge tag placeholders once per recipient with `MergeTagRegistry::fill()`, which gives a tag's fallback for a missing value and leaves no placeholder; a dispatcher whose service holds the recipients, as Sendy does, instead hands each per-recipient tag to the service's own personalization, with the tag's fallback, and fills each other tag once (below). It also replaces the unsubscribe placeholder (`aether-email-builder.unsubscribe_placeholder`, `[unsubscribe]` by default) with the recipient's own unsubscribe link, when the service does not do that itself. Sendy does; the mailer dispatcher writes its own link.
 - **Carry the unsubscribe headers.** Every message has `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058).
 - **Keep no subscriber.** A dispatcher stores no recipient address. The sending service, or the host's mail system, keeps the subscribers.
 
@@ -49,6 +49,22 @@ It says which of two cases happened, because the person's next step differs:
 
 - **Refused.** The service rejected the send, for example for a bad list identifier or a sender it does not accept. Nothing went out, so the send can be fixed and tried again.
 - **Uncertain.** The service may have accepted the send but did not confirm it, for example after a timeout. The person checks the service before trying again, so no recipient gets the campaign twice.
+
+## The dispatchers the add-on ships
+
+The `sending.dispatcher` config chooses one ([Reference](Reference.md)); a host that binds its own `CampaignDispatcher` overrides it.
+
+**Sendy** (`SendyDispatcher`) creates the campaign through Sendy's `/api/campaigns/create.php` on the installation the `signup` config names, and sends it at once or schedules it.
+
+- **Audience.** The record's Sendy list IDs, as `list_ids`.
+- **Tracking.** Aggregate-only sends Sendy's anonymous open and click tracking (`2`); per-recipient sends `1`.
+- **Schedule.** The time is given in `sending.sendy_timezone`, in Sendy's format (`January 4, 2027 9:05am`). Sendy schedules only on five-minute marks, so any other time is refused before Sendy is asked.
+- **Merge tags.** Sendy holds the subscribers, so the app never sees a recipient's values. A tag mapped in `sending.sendy_merge_fields` becomes Sendy's tag for that field with the tag's fallback, such as `[FirstName,fallback=there]`. Any other tag is the same for every recipient, such as `{{ site_name }}`, and is filled once from the values frozen with the send, or gets its fallback. No `%%merge:` placeholder reaches Sendy.
+- **Unsubscribe.** Sendy writes each recipient's link into `[unsubscribe]` and adds the unsubscribe headers itself; its API sets no header, so the add-on cannot add or test them.
+- **Reference.** Sendy's answer names no campaign ID, so the dispatcher titles the campaign `<title> [send <record>]`, and that title is the reference by which the campaign is found in Sendy.
+- **Failures.** Sendy's documented refusals, an HTTP 4xx and a campaign only drafted are refused. An answer that may follow a created campaign (`Unable to create and send campaign`, `Unable to schedule campaign`, `Unable to calculate totals`), an unknown or empty answer, an HTTP 5xx and no answer at all are uncertain.
+
+**Log** (`LogDispatcher`) writes each send to the log, by its record, title, list count, schedule and tracking, and sends nothing. It is for tests and for a site with no sending service yet.
 
 ## Adding a service
 
