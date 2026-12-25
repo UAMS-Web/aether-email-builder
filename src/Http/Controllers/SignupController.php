@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
+use RuntimeException;
 use Statamic\Facades\Site as Sites;
 use Statamic\Sites\Site;
 use Throwable;
@@ -92,11 +93,21 @@ final class SignupController extends PublicPageController
             return $this->message($site, 'Check the form', ['Enter a valid email address and choose at least one list.'], 422, $source === '' ? null : ['url' => $source, 'label' => 'Back to the form']);
         }
 
+        // Answer more valid signup attempts for one address than its hourly limit as a sent one, and send
+        // nothing, so changing IP addresses cannot flood a recipient and the page says nothing about the address
+        $email = $request->string('email')->trim()->value();
+        $recipient = 'aether-email-builder-signup-recipient:'.self::recipientKey($email);
+        if (RateLimiter::tooManyAttempts($recipient, $this->settings->perRecipient)) {
+            return $sent;
+        }
+
+        RateLimiter::hit($recipient, 3600);
+
         /** @var list<string> $lists */
         $lists = array_values(array_unique(array_filter((array) $request->input('lists'), is_string(...))));
         $name = $request->input('name');
         $signup = new PendingSignup(
-            $request->string('email')->trim()->value(),
+            $email,
             is_string($name) ? trim($name) : '',
             $lists,
             $site,
@@ -175,20 +186,66 @@ final class SignupController extends PublicPageController
             'lists' => implode(',', $ids),
         ]);
 
+        // Join each list, skipping one whose status blocks the address and noting one Sendy refuses it on
+        $joined = [];
+        $refused = [];
         try {
-            foreach ($ids as $id) {
-                $sendy->subscribe($signup->email, $id, $signup->name, $fields, $signup->ip, $signup->source);
+            foreach ($lists as $index => $handle) {
+                if (in_array($sendy->status($signup->email, $ids[$index]), SendyClient::BLOCKED_STATUSES, true)) {
+                    $refused[] = $handle;
+
+                    continue;
+                }
+
+                try {
+                    $sendy->subscribe($signup->email, $ids[$index], $signup->name, $fields, $signup->ip, $signup->source);
+                    $joined[] = $handle;
+                } catch (SendyException $sendyException) {
+                    if (! $sendyException->permanent) {
+                        throw $sendyException;
+                    }
+
+                    $refused[] = $handle;
+                }
             }
         } catch (SendyException $sendyException) {
-            Log::error('A confirmed signup could not be subscribed in Sendy.', ['site' => $signup->site, 'lists' => $lists, 'message' => $sendyException->getMessage()]);
+            // Joining again is safe, as a list the address is on answers that it already is
+            Log::error('A confirmed signup could not be subscribed in Sendy.', ['site' => $signup->site, 'lists' => $lists, 'joined' => $joined, 'message' => $sendyException->getMessage()]);
 
-            return $this->message($signup->site, 'We could not finish your signup', ['Something went wrong on our side. Use the link in your email again later.'], 502);
+            return $this->message($signup->site, 'We could not finish your signup', [
+                ...($joined === [] ? [] : ['You are subscribed to '.implode(', ', $this->labels($joined)).'.']),
+                'Something went wrong on our side. Use the link in your email again later.',
+            ], 502);
         }
 
-        return $this->message($signup->site, 'You are subscribed', ['Thank you for confirming. You will now receive '.implode(', ', $this->labels($lists)).'.'], 200, [
-            'url' => $this->links->preferences($signup->email, $signup->site),
-            'label' => 'Manage your subscriptions',
-        ]);
+        // An address Sendy will not take is the address's own state, which no retry changes, so nothing is logged
+        $manage = ['url' => $this->links->preferences($signup->email, $signup->site), 'label' => 'Manage your subscriptions'];
+        $cannot = 'Your address cannot be subscribed to '.implode(', ', $this->labels($refused)).': mail to it has bounced, been marked as spam, or been suppressed. Contact us if you think this is a mistake.';
+        if ($joined === []) {
+            return $this->message($signup->site, 'Your address cannot be subscribed', [$cannot]);
+        }
+
+        return $this->message($signup->site, 'You are subscribed', [
+            'Thank you for confirming. You will now receive '.implode(', ', $this->labels($joined)).'.',
+            ...($refused === [] ? [] : [$cannot]),
+        ], 200, $manage);
+    }
+
+    /**
+     * The rate limiter's key for an address: an HMAC of it under the application key, so the limiter's cache holds no address.
+     *
+     * @param  string  $email  The address; its case is ignored, and nothing else is normalized.
+     *
+     * @throws RuntimeException When the application has no key, under which the HMAC could be recomputed by anyone.
+     */
+    public static function recipientKey(string $email): string
+    {
+        $key = config('app.key');
+        if (! is_string($key) || $key === '') {
+            throw new RuntimeException('The signup limit needs the application key (`app.key`) set.');
+        }
+
+        return hash_hmac('sha256', mb_strtolower($email), $key);
     }
 
     /**

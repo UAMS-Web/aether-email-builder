@@ -10,8 +10,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SignupController;
 use UAMSWeb\Aether\EmailBuilder\Mail\SignupConfirmationMail;
 use UAMSWeb\Aether\EmailBuilder\Signup\PendingSignup;
+use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupConfirmation;
 
 require_once __DIR__.'/signup-helpers.php';
@@ -86,8 +88,9 @@ it('confirms only through the page button, then subscribes in Sendy single opt-i
     Carbon::setTestNow('2026-12-24 11:30:00');
     $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => signupToken($link)])->assertOk()->assertSee('You are subscribed');
 
-    Http::assertSentCount(2);
+    Http::assertSentCount(4);
     foreach (['LIST-NEWS', 'LIST-EVENTS'] as $list) {
+        Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/api/subscribers/subscription-status.php' && $request->data() === ['api_key' => 'test-api-key', 'email' => 'reader@example.org', 'list_id' => $list]);
         Http::assertSent(fn (SendyRequest $request): bool => $request->url() === SIGNUP_SENDY.'/subscribe' && $request->data() === [
             'SignupSubmittedAt' => '2026-12-24T10:00:00+00:00',
             'SignupConfirmedAt' => '2026-12-24T11:30:00+00:00',
@@ -233,3 +236,99 @@ function signupStoredFiles(): array
 {
     return array_values(array_map(fn (SplFileInfo $file): string => $file->getPathname(), File::allFiles(storage_path())));
 }
+
+/**
+ * Fake Sendy with a status and a subscription answer for each list.
+ *
+ * @param  array<string, array{0: string, 1: string}>  $answers  The status answer and the subscription answer, by list ID.
+ */
+function signupFakeAnswers(array $answers): void
+{
+    Http::fake(function (SendyRequest $request) use ($answers) {
+        $data = $request->data();
+        $list = $data['list_id'] ?? $data['list'] ?? null;
+        [$status, $subscribe] = is_string($list) && isset($answers[$list]) ? $answers[$list] : ['Email does not exist in list', '1'];
+
+        return Http::response(str_ends_with($request->url(), '/subscription-status.php') ? $status : $subscribe);
+    });
+}
+
+it('says an address Sendy blocks cannot be subscribed, tries no subscription, and logs no error', function (string $status): void {
+    Mail::fake();
+    signupFakeAnswers(['LIST-NEWS' => [$status, '1']]);
+    $log = Log::spy();
+    $token = signupToken(signupConfirmLink(signupSubmit()));
+
+    $page = $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertOk()
+        ->assertSee('Your address cannot be subscribed to Monthly news')
+        ->assertSee('Contact us if you think this is a mistake.');
+
+    expect((string) $page->getContent())->not->toContain('Use the link in your email again later.');
+
+    Http::assertNotSent(fn (SendyRequest $request): bool => str_ends_with($request->url(), '/subscribe'));
+    $log->shouldNotHaveReceived('error');
+})->with(SendyClient::BLOCKED_STATUSES);
+
+it('says an address Sendy refuses at subscription cannot be subscribed, and logs no error', function (string $answer): void {
+    Mail::fake();
+    signupFakeAnswers(['LIST-NEWS' => ['Email does not exist in list', $answer]]);
+    $log = Log::spy();
+    $token = signupToken(signupConfirmLink(signupSubmit()));
+
+    $page = $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertOk()
+        ->assertSee('Your address cannot be subscribed')
+        ->assertSee('Contact us if you think this is a mistake.');
+
+    expect((string) $page->getContent())->not->toContain('Use the link in your email again later.');
+
+    $log->shouldNotHaveReceived('error');
+})->with(['Bounced email address.', 'Email is suppressed.', 'Invalid email address.']);
+
+it('names the lists joined when the address is refused on another', function (): void {
+    Mail::fake();
+    signupFakeAnswers(['LIST-EVENTS' => ['Complained', '1']]);
+    $token = signupToken(signupConfirmLink(signupSubmit(['lists' => ['news', 'events']])));
+
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertOk()
+        ->assertSee('You will now receive Monthly news.')
+        ->assertSee('Your address cannot be subscribed to Event invitations')
+        ->assertSee('Manage your subscriptions');
+});
+
+it('names the lists joined before a failure on our side, and logs the failure', function (): void {
+    Mail::fake();
+    signupFakeAnswers(['LIST-EVENTS' => ['Email does not exist in list', 'Invalid list ID.']]);
+    $log = Log::spy();
+    $token = signupToken(signupConfirmLink(signupSubmit(['lists' => ['news', 'events']])));
+
+    $this->post(route('statamic.aether-email-builder.signup.confirmed'), ['token' => $token])->assertStatus(502)
+        ->assertSee('You are subscribed to Monthly news.')
+        ->assertSee('Use the link in your email again later.');
+
+    $log->shouldHaveReceived('error')->once();
+});
+
+it('limits confirmation emails to one address whatever the IP address, answering as sent, under a key that holds no address', function (): void {
+    Mail::fake();
+    signupConfigure(['per_minute' => 100, 'per_recipient' => 2]);
+    $submit = fn (string $ip, string $email): string => (string) $this->withServerVariables(['REMOTE_ADDR' => $ip])
+        ->post(route('statamic.aether-email-builder.signup.submit'), signupForm(['email' => $email]))->assertOk()->getContent();
+
+    $submit('192.0.2.1', 'reader@example.org');
+    $submit('192.0.2.2', 'Reader@Example.org');
+    $page = $submit('192.0.2.3', 'reader@example.org');
+    $submit('192.0.2.4', 'other@example.org');
+
+    $key = SignupController::recipientKey('reader@example.org');
+    expect($page)->toContain('Check your email')
+        ->and($key)->toBe(hash_hmac('sha256', 'reader@example.org', config()->string('app.key')))
+        ->and(RateLimiter::attempts('aether-email-builder-signup-recipient:'.$key))->toBe(2);
+    Mail::assertSentCount(3);
+    Mail::assertSent(SignupConfirmationMail::class, fn (SignupConfirmationMail $mail): bool => $mail->hasTo('other@example.org'));
+});
+
+it('refuses to key the per-address limit without an application key, rather than under an empty one', function (): void {
+    config(['app.key' => '']);
+
+    expect(fn (): string => SignupController::recipientKey('reader@example.org'))->toThrow(RuntimeException::class, 'app.key');
+});
