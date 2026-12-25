@@ -153,3 +153,50 @@ it('refuses a tag with a malformed handle, or with no sample or fallback', funct
 it('holds only the non-clinical defaults until a host adds more', function (): void {
     expect(array_keys(MergeTagRegistry::withDefaults()->all()))->toBe(['first_name', 'site_name']);
 });
+
+it('reads a tag split by a mark as one tag, at save and at compile', function (): void {
+    $split = fn (string $inner): array => [['type' => 'paragraph', 'content' => [
+        ['type' => 'text', 'text' => 'Hello {{ '],
+        ['type' => 'text', 'marks' => [['type' => 'bold']], 'text' => $inner],
+        ['type' => 'text', 'text' => ' }}'],
+    ]]];
+
+    expect(mergeTagSaveMessages($split('diagnosis')))->toBe(["The field 'email_builder' uses the merge tag '{{ diagnosis }}', which is not registered."])
+        ->and(mergeTagSaveMessages($split('first_name')))->toBe([]);
+
+    $campaign = mergeTagCompiled([['type' => 'email_text', 'text' => 'x']]);
+    $html = app(MergeTagRegistry::class)->toPlaceholders('<p>Hello {{ <strong>first_name</strong> }}</p>');
+    expect($html)->toBe('<p>Hello %%merge:first_name%%</p>')
+        ->and($campaign->html->html)->not->toContain('{{');
+});
+
+it('refuses a tag in a link address, and a placeholder typed by hand', function (array $content, string $message): void {
+    expect(mergeTagSaveMessages($content))->toContain($message);
+})->with([
+    'a link' => [[['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://example.com/?n={{first_name}}']]], 'text' => 'Survey']]]], "The field 'email_builder' has a merge tag in a link's address. A recipient's value would change the link, so write the tag in the link's text instead."],
+    'a typed placeholder' => [mergeTagContent('Hello %%merge:first_name%%', 'x'), "The field 'email_builder' uses the merge tag '%%merge:first_name%%', which is not registered."],
+]);
+
+it('refuses an unregistered tag in the subject, the preheader and the title', function (string $field): void {
+    $blueprint = new Blueprint;
+    $blueprint->setHandle('campaign');
+    $blueprint->setContents(TemplateBlueprints::contents(new EmailTemplate('event', 'Event', 'emails.layouts.event', ['email_text'], 'default'), 1));
+
+    $filled = $blueprint->fields()->addValues(['title' => 'A campaign', 'subject' => 'News', $field => 'For {{ last_name }}']);
+    $validator = $filled instanceof Fields ? $filled->validator() : null;
+    if (! $validator instanceof Validator) {
+        throw new RuntimeException('The blueprint gave no validator.');
+    }
+
+    expect(fn (): mixed => $validator->validate())->toThrow(ValidationException::class, "The field '{$field}' uses the merge tag '{{ last_name }}', which is not registered.");
+})->with(['subject', 'preheader', 'title']);
+
+it('fills a value with a line break as one line in the subject and preheader, and keeps it in the text', function (): void {
+    $campaign = new CompiledCampaign('For %%merge:first_name%%', '%%merge:first_name%%', new CompiledEmail('<p>%%merge:first_name%%</p>'), '%%merge:first_name%%');
+
+    $filled = app(MergeTagRegistry::class)->fill($campaign, ['first_name' => "Alex\r\nBcc: x@example.org"]);
+
+    expect($filled->subject)->toBe('For Alex Bcc: x@example.org')
+        ->and($filled->preheader)->toBe('Alex Bcc: x@example.org')
+        ->and($filled->text)->toBe("Alex\r\nBcc: x@example.org");
+});

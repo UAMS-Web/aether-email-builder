@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\MergeTags;
 
 use InvalidArgumentException;
+use RuntimeException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
@@ -91,16 +92,31 @@ final class MergeTagRegistry
      */
     public function unregistered(string $text): array
     {
-        preg_match_all(self::AUTHORED, $text, $matches, PREG_SET_ORDER);
-
         $refused = [];
-        foreach ($matches as $match) {
-            if (! $this->find($match[1]) instanceof MergeTag) {
+
+        // A tag the registry does not know
+        foreach (self::matches(self::AUTHORED, $text) as $match) {
+            if (! $this->find(self::handle($match[1])) instanceof MergeTag) {
                 $refused[$match[0]] = true;
             }
         }
 
+        // A placeholder typed by hand, which only the compiler writes
+        foreach (self::matches(self::PLACEHOLDER, $text) as $match) {
+            $refused[$match[0]] = true;
+        }
+
         return array_keys($refused);
+    }
+
+    /**
+     * Whether a text holds a merge tag or a placeholder, registered or not.
+     *
+     * @param  string  $text  The text.
+     */
+    public function mentions(string $text): bool
+    {
+        return self::matches(self::AUTHORED, $text) !== [] || self::matches(self::PLACEHOLDER, $text) !== [];
     }
 
     /**
@@ -123,7 +139,7 @@ final class MergeTagRegistry
      */
     public function toPlaceholders(string $text): string
     {
-        return preg_replace_callback(self::AUTHORED, fn (array $match): string => $this->find($match[1]) instanceof MergeTag ? self::placeholder($match[1]) : $match[0], $text) ?? $text;
+        return self::replaceOrFail(self::AUTHORED, fn (array $match): string => $this->find(self::handle($match[1])) instanceof MergeTag ? self::placeholder(self::handle($match[1])) : $match[0], $text);
     }
 
     /**
@@ -169,9 +185,53 @@ final class MergeTagRegistry
      */
     private static function replace(CompiledCampaign $campaign, callable $value): CompiledCampaign
     {
-        $plain = fn (string $text): string => preg_replace_callback(self::PLACEHOLDER, fn (array $match): string => $value($match[1]), $text) ?? $text;
-        $html = preg_replace_callback(self::PLACEHOLDER, fn (array $match): string => e($value($match[1])), $campaign->html->html) ?? $campaign->html->html;
+        // A value in the subject or preheader is one line: a line break there could split a header
+        $line = fn (string $text): string => self::replaceOrFail(self::PLACEHOLDER, fn (array $match): string => trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value($match[1]))), $text);
+        $plain = fn (string $text): string => self::replaceOrFail(self::PLACEHOLDER, fn (array $match): string => $value($match[1]), $text);
+        $html = self::replaceOrFail(self::PLACEHOLDER, fn (array $match): string => e($value($match[1])), $campaign->html->html);
 
-        return new CompiledCampaign($plain($campaign->subject), $plain($campaign->preheader), new CompiledEmail($html), $plain($campaign->text));
+        return new CompiledCampaign($line($campaign->subject), $line($campaign->preheader), new CompiledEmail($html), $plain($campaign->text));
+    }
+
+    /**
+     * A tag's handle as written between the braces, without the markup a mark puts around part of it.
+     *
+     * @param  string  $inner  The text between the braces.
+     */
+    private static function handle(string $inner): string
+    {
+        return trim(html_entity_decode(strip_tags($inner)));
+    }
+
+    /**
+     * The matches of a pattern in a text.
+     *
+     * @param  string  $pattern  The pattern.
+     * @param  string  $text  The text.
+     * @return array<array<string>>
+     *
+     * @throws RuntimeException When the pattern cannot be matched against the text.
+     */
+    private static function matches(string $pattern, string $text): array
+    {
+        if (preg_match_all($pattern, $text, $matches, PREG_SET_ORDER) === false) {
+            throw new RuntimeException('Merge tags could not be read: '.preg_last_error_msg().'.');
+        }
+
+        return $matches;
+    }
+
+    /**
+     * Replace each match of a pattern in a text.
+     *
+     * @param  string  $pattern  The pattern.
+     * @param  callable(array<string>): string  $replace  The replacement of a match.
+     * @param  string  $text  The text.
+     *
+     * @throws RuntimeException When the pattern cannot be matched against the text.
+     */
+    private static function replaceOrFail(string $pattern, callable $replace, string $text): string
+    {
+        return preg_replace_callback($pattern, $replace, $text) ?? throw new RuntimeException('Merge tags could not be read: '.preg_last_error_msg().'.');
     }
 }

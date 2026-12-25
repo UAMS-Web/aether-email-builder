@@ -384,3 +384,24 @@ it("puts the banner after the body tag, or first, in HTML without the add-on's w
     'a body tag' => ['<html><BODY class="x"><p>Hi</p></BODY></html>', "<html><BODY class=\"x\">\nBANNER<p>Hi</p></BODY></html>"],
     'no body tag' => ['<p>Hi</p>', 'BANNER<p>Hi</p>'],
 ]);
+
+it('mails each merge tag with its sample value, never its placeholder', function (): void {
+    config(['mail.default' => 'array']);
+    $entry = testSendEntry();
+    $entry->data(['title' => 'Spring', 'subject' => 'For {{ first_name }}', 'preheader' => 'Clinic hours', 'email_builder' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Hello {{ first_name }}']]]]]);
+
+    test()->actingAs(testSendUser('aeb-super', super: true));
+
+    (new SendTestEmail)->run(collect([$entry]), ['recipients' => 'one@example.test']);
+
+    $transport = Mail::mailer('array')->getSymfonyTransport();
+    $sent = $transport instanceof ArrayTransport ? $transport->messages()->first() : null;
+    $email = $sent instanceof SentMessage ? $sent->getOriginalMessage() : null;
+    if (! $email instanceof Email) {
+        throw new RuntimeException('No email was sent.');
+    }
+
+    expect($email->getSubject())->toBe('[Test] For Alex')
+        ->and((string) $email->getHtmlBody())->toContain('Hello Alex')->not->toContain('%%merge:')
+        ->and((string) $email->getTextBody())->toContain('Hello Alex')->not->toContain('%%merge:');
+});
