@@ -57,4 +57,4 @@ A host or a later release adds a service by writing a class that implements `Cam
 ## Reference
 
 - [Reference](Reference.md): the settings the compiled message and the preflight rules use.
-- [README: Preflight](https://github.com/UAMS-Web/aether-email-builder#preflight): the rules the gate runs.
+- [Preflight](Preflight.md): the rules the gate runs.

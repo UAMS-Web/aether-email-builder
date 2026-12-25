@@ -22,93 +22,23 @@ The service provider is discovered through `extra.laravel.providers`. To change 
 php artisan vendor:publish --tag=aether-email-builder-config
 ```
 
-## Email sets
+## How it works
 
-The add-on registers six email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
+A campaign is an entry in the campaign collection, written on one of a closed set of **email templates**. Each template allows a list of **email sets**, the blocks the campaign's content is built from: headings, text, buttons, images, dividers and spacers, with no block that takes HTML. The compiler turns those blocks into one email-safe HTML document and a plain-text part on each compile, adds the sending site's header and footer, and stores nothing on the entry. **Merge tags** put a value for each recipient into the text, filled at send time. **Preflight** rules check the compiled campaign, and its blockers stop a send; a dispatcher hands a campaign that passed to the sending service.
 
-Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
+The add-on sits between three neighbors, and leaves each its own job:
 
-The image set takes the address of a hosted image, its alternative text, and a **Decorative** toggle. A decorative image adds nothing a reader needs: its alternative text is written empty on purpose, so screen readers skip it, and the text part leaves it out. Any other image needs alternative text to save.
+- [`uams-web/aether-page-builder`](https://github.com/UAMS-Web/aether-page-builder) supplies the block registry and Bard field machinery the email sets are built on. The email sets live in a registry of this add-on's own, so a page never offers an email block and a campaign never offers a page block.
+- **The host site** owns the campaign collection, its brand values (through the `brand` config or its own `BrandResolver`), any policy-specific preflight rules, and its own templates and merge tags.
+- **The sending service** (Sendy, or the host's mailer) owns the subscriber lists, suppression, bounces and the send itself. The add-on stores no subscriber address, and reaches a service only through a dispatcher.
 
-To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler sends each image at the width it is shown at:
+The wiki covers each part:
 
-- The image must be a JPEG, PNG or GIF; any other file, an SVG included, is refused at save.
-- A JPEG or PNG is resized by Glide to the content column's 536 pixels, or its own width when narrower, with a 2x source (`srcset`) for high-density screens when the image is wide enough to give one. Both addresses are under the sending site's address.
-- A GIF is sent as uploaded from the container's public URL, since resizing keeps only an animated GIF's first frame, so a container holding GIFs needs public URLs.
-- The image carries `width`, `height` and `border="0"` attributes, which Outlook reads, and a style that keeps its shape on a narrow screen. An image given by URL has no known height, so only its width is written.
-
-- The URL field stays when no container is named, because on a host with more than one container an asset field naming none cannot load, and with it the whole email content field.
-- A setting that names no existing container also keeps the URL field, and is logged once as a warning naming the value.
-- The swap is made each time the field loads; the fieldset itself keeps its URL field, so a host's own version of it keeps its other fields, and saving it in the Control Panel saves no asset field.
-- Every image needs an asset from the container to save, so one saved with a URL before the container was named is picked again; until then it still compiles from its URL. An asset from another container is refused at save, naming it.
-- A campaign whose image is no longer in the container is refused when it is compiled, naming the image and the setting.
-
-```php
-// config/aether-email-builder.php
-'email_blocks' => [
-    'image_container' => 'email_images',
-],
-```
-
-To turn a set off, list its handle in the published config. A handle listed in the page builder's `aether-page-builder.sets.disabled` list is turned off here too, because the registry applies that list to every instance:
-
-```php
-// config/aether-email-builder.php
-'email_blocks' => [
-    'disabled' => ['email_spacer'],
-],
-```
-
-## Email templates
-
-A template names what a campaign may contain and how it is laid out: a handle, a label, a layout view, the email sets it allows, and a preflight profile name. The add-on ships one, `newsletter`, which allows every email set. Its layout view is `aether-email-builder::email.layouts.newsletter`.
-
-Each template is served as a blueprint of the campaign collection, `campaigns` by default (`campaign_collection` in the config), so a new campaign starts by picking its template, and its **Content** field (`email_builder`) offers exactly the template's sets. Create the collection in your site; the add-on supplies only its blueprints, which it writes to `storage/framework/aether-email-builder/blueprints` (`template_blueprint_directory`) and rewrites from the registry whenever they differ. Each file it writes starts with a marker line, and it removes only marked files whose template is gone. Because the add-on serves the collection's blueprints from that directory, Statamic no longer reads `resources/blueprints/collections/campaigns/`; a site that overrides a template's blueprint places it in `resources/blueprints/vendor/collections/campaigns/`, which then bypasses the template's set list.
-
-A site adds a template in the config, or from a provider's `boot()`:
-
-```php
-// config/aether-email-builder.php
-'templates' => [
-    'event' => [
-        'label' => 'Event invitation',
-        'layout' => 'emails.layouts.event',
-        'sets' => ['email_heading', 'email_text', 'email_button'],
-        'profile' => 'default',
-    ],
-],
-```
-
-```php
-app(\UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry::class)
-    ->register('event', 'Event invitation', 'emails.layouts.event', ['email_heading', 'email_text', 'email_button']);
-```
-
-A template registered from a provider's `boot()`, or in the config, under the handle `newsletter` replaces the add-on's own. The add-on's `newsletter` allows the email sets still on, and is left out when every set is off. A set a site's template names must be an email set the field offers: an unknown set, or one turned off by either disabled list, stops the boot with a message naming the set. The field offers only a template's sets, and a save holding any other set fails with a message naming it. `php artisan aether-email-builder:templates` lists each template with its layout view and allowed sets.
-
-On a site running a Statamic release before 6.45.0, the campaign collection's blueprints fail to load with `Undefined array key 0` unless the site applies the patch in [`uams-web/patches-statamic-cms`](https://github.com/UAMS-Web/patches-statamic-cms) (`statamic-blueprint-namespace-slash.patch`, upstream statamic/cms#15881).
-
-## Compiled output
-
-`UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler` turns a template's blocks into one HTML document with the known mail-client workarounds applied in one place:
-
-- a shared wrapper with the document type, `lang`, the viewport meta tag, a hidden preheader and `role="presentation"` layout tables;
-- a 600px container, and any row of columns, held for Outlook's Word engine by a ghost table in conditional comments;
-- a button drawn as a link in a table cell whose color Outlook reads from `bgcolor`, with no background image;
-- the `color-scheme` and `supported-color-schemes` meta tags, and a `prefers-color-scheme: dark` block with the palette's dark values;
-- every light style written inline, so a client that strips the head keeps them; the head keeps the media queries and the `color-scheme` declaration.
-
-A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other is refused, so a `javascript:` link cannot reach the output. The compiled email reports its size in bytes, and whether it is near the 102 KB at which Gmail clips a message. An image must have alternative text, both when a campaign is saved and when it is compiled, unless it is marked decorative.
-
-The palette has a light and a dark value for each token. A site overrides any of them in the config; a palette in which text, a heading or a link on the surface, or button text on the button, falls below a 4.5:1 contrast in either mode is refused:
-
-```php
-// config/aether-email-builder.php
-'palette' => [
-    'light' => ['link' => '#0b5394', 'button' => '#0b5394'],
-    'dark' => [],
-],
-```
+- [Email sets](https://github.com/UAMS-Web/aether-email-builder/wiki/Email-sets): the blocks, the image set and its asset container, and turning a set off.
+- [Email templates](https://github.com/UAMS-Web/aether-email-builder/wiki/Email-templates): the template registry, adding a template, and what the compiled output carries.
+- [Merge tags](https://github.com/UAMS-Web/aether-email-builder/wiki/Merge-tags): the registered tags, and adding one.
+- [Preflight](https://github.com/UAMS-Web/aether-email-builder/wiki/Preflight): the rules, and how a host adds its own.
+- [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers): the contract a sending service's dispatcher keeps.
 
 ## Campaigns
 
@@ -147,59 +77,6 @@ Compiling a campaign runs one pass over its links before either part is written,
 - No per-recipient value is ever added. The sending service's placeholders, such as `[unsubscribe]`, anchors and `mailto:` and `tel:` links are left as they are.
 
 The `generic.links` preflight rule blocks a link with no address, a script address, an address that is not absolute https, `mailto:` or `tel:`, one carrying a per-recipient value, and a rich-text link to an entry that is not published, naming the block. It warns on an `http:` link. `generic.link_text` warns on link and button text such as "click here" that does not say where the link goes.
-
-## Merge tags
-
-A campaign greets each recipient by name with a merge tag, written in any text of its content as `{{ first_name }}` (the spaces are optional). The add-on registers two, both non-clinical:
-
-| Tag | Value | Fallback |
-| --- | --- | --- |
-| `{{ first_name }}` | The recipient's first name. | `there` |
-| `{{ site_name }}` | The name of the site the campaign is sent from. | `us` |
-
-Saving a campaign whose title, subject, preheader or content uses a tag that is not registered fails, naming the tag and the field, so no email goes out with a tag nobody fills; so does a tag in a link's address, where a recipient's value would change the link. Compiling turns each registered tag into one placeholder, `%%merge:first_name%%`, in the subject, preheader, HTML part and plain-text part of the frozen message. The send fills every placeholder once per recipient through `MergeTagRegistry::fill()`, escaping the value in the HTML part; a recipient with no value for a tag gets the tag's fallback, never an empty string. The preview, its downloads and a test send show each tag's sample value.
-
-A host adds a tag from its own provider's `boot()`, with a handle, a description, a sample and a fallback:
-
-```php
-use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTag;
-use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
-
-app(MergeTagRegistry::class)->register(new MergeTag('department', "The recipient's department.", 'Cardiology', 'your department'));
-```
-
-The placeholders are the add-on's own, so neither the sending service nor Antlers reads them. Two links are the sending service's instead and pass through the compiler untouched: the footer's unsubscribe link, whose address is `unsubscribe_placeholder` (`[unsubscribe]`, Sendy's), and a view-in-browser link, for which the add-on writes no placeholder; Sendy's `[webversion]`, written in a campaign's text, reaches Sendy as written.
-
-## Preflight
-
-`UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight::check($entry)` checks a campaign before it is sent. The result lists **blockers**, which stop a campaign being sent, and **warnings**; each names its rule, says what to fix, and cites the authority the rule enforces. A campaign that cannot be read gets one blocker giving the reason; one that does not compile gets a blocker giving the reason, beside everything else the rules found.
-
-The add-on's generic rules apply to any sender: a postal address, exactly one unsubscribe link, links a reader can follow, descriptive link text, alternative text on every image not marked decorative, heading order, subject, preheader and image-to-text hygiene, and the weight of each image picked from the container. The `preflight` config sets the limits they warn at. The rule catalog is in [`docs/specs/campaigns.md`](docs/specs/campaigns.md#preflight).
-
-Rules that encode one organization's policy, such as its brand, sender domains or health-privacy rules, belong to the host. A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
-
-```php
-use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
-use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
-use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
-use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
-
-final class NoPatientTemplateWithoutNotice implements PreflightRule
-{
-    public function check(PreflightCampaign $campaign): array
-    {
-        return $campaign->profile() === 'patient' && $campaign->source->brand->notices === []
-            ? [Finding::blocker('example.patient_notice', 'Add the nondiscrimination notice to the patient profile.', '45 CFR 92.10')]
-            : [];
-    }
-}
-
-// In the host's service provider
-public function boot(): void
-{
-    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice);
-}
-```
 
 ## Preview
 

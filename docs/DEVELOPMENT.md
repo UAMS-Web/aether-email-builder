@@ -2,6 +2,34 @@
 
 The gate (`composer ci`) boots a minimal Statamic through Testbench. Behavior that depends on a real install (the add-on discovered through Composer, its Control Panel assets published, its routes served) needs a real Statamic host. This page is the loop for exercising the add-on in one, and the setup the `host-only-behavior-needs-a-host-run` rule and the `host-app-tests` skill assume once the add-on is onboarded to the sync.
 
+## The gate
+
+On a fresh clone, `composer install` and then `npm ci` (in that order, since `@statamic/cms` links into `vendor/`) set the checkout up. `composer ci` is the gate, and it stops at the first failure:
+
+| Step | Script | What it checks |
+| --- | --- | --- |
+| Repository guards | `composer test:scripts` | the checks under `scripts/` and the synced skills' scripts |
+| `@pest-mutate-ignore` markers | `composer test:mutate-ignore` | each marker is shaped so Pest reads it |
+| Parallel safety | `composer test:parallel-safe` | no test shares a fixed file, cache key or storage directory with another |
+| Formatting | `composer test:pint` | Pint, in check mode |
+| Refactors | `composer test:refactor` | Rector, as a dry run |
+| Static analysis | `composer stan` | Larastan |
+| Tests | `composer test` | Pest's `Unit` and `Integration` suites, in parallel workers |
+
+`composer test:serial` runs the same suites in one process, which is the first thing to try when a failure looks order-dependent. GitHub Actions runs the same scripts as separate jobs in `.github/workflows/ci.yml`. `npm run build` rebuilds the Control Panel assets into `resources/dist`, which is committed.
+
+## Golden files
+
+`tests/Fixtures/email/` holds compiled emails, byte for byte, that the compiler's tests compare against: `CampaignCompilerTest` for a whole campaign's HTML and text parts, and `EmailCompilerTest` for single blocks and the wrapper. A change to a template, a partial or the compiler that changes the output fails them, naming the file. After an intended change, write the files afresh and read the difference before committing it:
+
+```bash
+AEB_WRITE_GOLDEN=1 vendor/bin/pest tests/Integration/CampaignCompilerTest.php
+AEB_WRITE_GOLDEN=1 vendor/bin/pest tests/Integration/EmailCompilerTest.php
+git diff -- tests/Fixtures/email
+```
+
+A changed golden file also changes its browser screenshots, which are refreshed as [below](#browser-screenshots-of-the-compiled-emails) says.
+
 ## The host
 
 Keep one persistent Statamic 6 host per developer machine, in the directory the local web server serves (Herd's, on the maintainers' machines), named for the add-on it serves:

@@ -26,6 +26,36 @@ Oldest first, one entry per closed decision, so **a new entry is appended to the
 
 ---
 
+## 2026-07-30: A closed set of templates, with no raw-HTML block (inherited from `UAMS-Web/uams-statamic#177`)
+
+**Decision.** A campaign is written on one of a closed set of templates, each a blueprint with a curated list of email blocks. No block takes HTML, and the compiled HTML is built from the add-on's partials on each compile and never stored on the entry. This add-on inherits the decision from the program it was built for.
+
+**Why.** Every guarantee the compiler and the preflight gate give (mail-client-safe markup, the required footer, the brand) holds only while nothing reaches the email except through them. One block that takes HTML is a way around all of them.
+
+**Rejected.** A custom-HTML block behind a permission: such an escape hatch becomes the usual path within months and voids every guarantee. Free-form blocks with lint warnings: nothing is enforced, which is the problem the add-on replaces.
+
+**Companion.** `UAMS-Web/uams-statamic#177`, *Settled decisions*.
+
+## 2026-07-30: The add-on stores no subscriber address (inherited from `UAMS-Web/uams-statamic#177`)
+
+**Decision.** The sending service is the subscriber system of record. The add-on keeps list metadata only, never a subscriber's address, in entries, files, the cache or logs. A pending signup lives only in its signed confirmation link (the 2026-12-24 entry for #19).
+
+**Why.** One custodian of personal data is one to secure and audit. Statamic stores entries as files, often in a git repository, where an address would be copied into every clone and kept in the history.
+
+**Rejected.** A database of subscribers in the application: a second custodian of personal data to secure and audit. Subscribers as Statamic entries: puts patients' and donors' addresses in a version-controlled repository, which disqualifies it for a health system.
+
+**Companion.** `UAMS-Web/uams-statamic#177`, *Settled decisions*.
+
+## 2026-07-30: Tracking is aggregate-only by default (inherited from `UAMS-Web/uams-statamic#177`)
+
+**Decision.** Opens and clicks are counted per campaign, not per recipient. Per-recipient tracking needs a recorded justification, and is refused outright on patient-facing templates.
+
+**Why.** Rates answer whether a campaign worked without learning that a named person opened a message about a specific condition. A 2024 court ruling narrowed one federal theory of identification through tracking technologies; it does not cover a per-recipient pixel tied to a named reader, so the default stays stricter than that floor (the issue below cites the case).
+
+**Rejected.** Per-recipient tracking by default: a real exposure on health content. No tracking at all: leaves the question of whether a campaign worked unanswerable.
+
+**Companion.** `UAMS-Web/uams-statamic#177`, *Settled decisions*; the dispatcher contract carries it as a rule ([Dispatchers](wiki/Dispatchers.md)).
+
 ## 2026-10-14: Started from the add-on template (repository setup)
 
 **Decision.** This repository started from `UAMS-Web/statamic-addon-template`. It starts with the template's copy of the synced files, which gets no updates until the repository is added to the sync in `UAMS-Web/uams-claude-skills`. It has no `LICENSE`, and `composer.json` has no `license` field.

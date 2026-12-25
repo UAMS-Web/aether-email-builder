@@ -60,5 +60,5 @@ Each address gets its own message through the site's mailer, with `[Test] ` befo
 ## Go further
 
 - [Reference](Reference.md): the palette, preflight limits, extra templates and the other settings.
-- [README: Preflight](https://github.com/UAMS-Web/aether-email-builder#preflight): the rules, and how a host adds its own.
+- [Preflight](Preflight.md): the rules, and how a host adds its own.
 - [Dispatchers](Dispatchers.md): how a checked campaign will be handed to a sending service.

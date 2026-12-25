@@ -26,7 +26,7 @@
         // The `vbscript:` URL scheme the link rule blocks, and Sendy's `[webversion]` tag it allows, names that cannot be reworded.
         { "filename": "{src/Preflight/Rules/Links.php,src/Links/LinkSettings.php,src/Compiler/CampaignCompiler.php,tests/Integration/LinksTest.php,docs/specs/campaigns.md}", "words": ["vbscript", "webversion"] },
         // Sendy's `[webversion]` tag, the view-in-browser placeholder the merge tag docs name, a name that cannot be reworded.
-        { "filename": "{README.md,docs/wiki/Reference.md}", "words": ["webversion"] },
+        { "filename": "{docs/wiki/Merge-tags.md,docs/wiki/Reference.md}", "words": ["webversion"] },
         // Statamic's `resources/fieldsets` directory, a path the release check's `git diff` names.
         { "filename": "docs/DEVELOPMENT.md", "words": ["fieldsets"] }
     ],
