@@ -14,6 +14,13 @@ fields:
     field:
       type: text
       display: 'Alternative text'
-      instructions: 'What the image shows, for readers who cannot see it.'
+      instructions: 'What the image shows, for readers who cannot see it. Leave it empty only for a decorative image.'
       validate:
-        - required
+        - 'new \UAMSWeb\Aether\EmailBuilder\Rules\AltTextOrDecorative'
+  -
+    handle: decorative
+    field:
+      type: toggle
+      display: 'Decorative'
+      instructions: 'The image adds nothing a reader needs, so screen readers skip it. Its alternative text is written empty on purpose.'
+      default: false

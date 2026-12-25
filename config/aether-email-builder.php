@@ -87,14 +87,18 @@ return [
     'unsubscribe_placeholder' => '[unsubscribe]',
 
     // The limits the add-on's generic preflight rules warn at, each a positive whole number:
-    // `subject_max_length` and `preheader_max_length` in characters, and `words_per_image`, the
-    // fewest words of text each image should have beside it. Leave a key out to keep its default.
+    // `subject_max_length` and `preheader_max_length` in characters; `words_per_image`, the
+    // fewest words of text each image should have beside it; and `image_max_bytes` and
+    // `animated_image_max_bytes`, the heaviest file an image picked from the container may be,
+    // still or animated, in bytes. Leave a key out to keep its default.
     // The host adds its own rules, such as its brand and compliance rules, as a pack: see the
     // README's "Preflight" section.
     'preflight' => [
         'subject_max_length' => 60,
         'preheader_max_length' => 100,
         'words_per_image' => 50,
+        'image_max_bytes' => 1_000_000,
+        'animated_image_max_bytes' => 1_000_000,
     ],
 
     // The test send: `max_recipients`, the most addresses one test may go to, and `per_hour`, the

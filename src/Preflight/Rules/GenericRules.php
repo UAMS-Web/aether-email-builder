@@ -25,6 +25,8 @@ final readonly class GenericRules implements RulePack
         'subject_max_length' => 60,
         'preheader_max_length' => 100,
         'words_per_image' => 50,
+        'image_max_bytes' => 1_000_000,
+        'animated_image_max_bytes' => 1_000_000,
     ];
 
     /**
@@ -33,11 +35,15 @@ final readonly class GenericRules implements RulePack
      * @param  int  $subjectMaxLength  The longest subject that does not warn.
      * @param  int  $preheaderMaxLength  The longest preheader that does not warn.
      * @param  int  $wordsPerImage  The fewest words of text per image that do not warn.
+     * @param  int  $imageMaxBytes  The heaviest still image, in bytes, that does not warn.
+     * @param  int  $animatedImageMaxBytes  The heaviest animated GIF, in bytes, that does not warn.
      */
     public function __construct(
         private int $subjectMaxLength = self::DEFAULTS['subject_max_length'],
         private int $preheaderMaxLength = self::DEFAULTS['preheader_max_length'],
         private int $wordsPerImage = self::DEFAULTS['words_per_image'],
+        private int $imageMaxBytes = self::DEFAULTS['image_max_bytes'],
+        private int $animatedImageMaxBytes = self::DEFAULTS['animated_image_max_bytes'],
     ) {}
 
     /**
@@ -67,7 +73,7 @@ final readonly class GenericRules implements RulePack
             $settings[$key] = $value;
         }
 
-        return new self($settings['subject_max_length'], $settings['preheader_max_length'], $settings['words_per_image']);
+        return new self($settings['subject_max_length'], $settings['preheader_max_length'], $settings['words_per_image'], $settings['image_max_bytes'], $settings['animated_image_max_bytes']);
     }
 
     /**
@@ -85,6 +91,7 @@ final readonly class GenericRules implements RulePack
             new SubjectLine($this->subjectMaxLength),
             new Preheader($this->preheaderMaxLength),
             new ImageTextRatio($this->wordsPerImage),
+            new ImageWeight($this->imageMaxBytes, $this->animatedImageMaxBytes),
         ];
     }
 }

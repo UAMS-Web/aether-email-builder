@@ -36,6 +36,11 @@ final class EmailCompiler
     public const int WIDTH = 600;
 
     /**
+     * The width an image is shown at in the content column, in pixels: the width less the cell's padding.
+     */
+    public const int IMAGE_WIDTH = self::WIDTH - 64;
+
+    /**
      * The font stack every text style uses.
      */
     private const string FONT = 'Arial, Helvetica, sans-serif';
@@ -103,8 +108,8 @@ final class EmailCompiler
                 self::checkRichText($index, self::scalar($block['text'] ?? null));
             }
 
-            // Refuse an image with no alternative text, which a reader would never hear or see
-            if ($type === 'email_image' && trim(self::scalar($block['alt'] ?? null)) === '') {
+            // Refuse an image with no alternative text, which a reader would never hear or see, unless it is marked decorative
+            if ($type === 'email_image' && ($block['decorative'] ?? false) !== true && trim(self::scalar($block['alt'] ?? null)) === '') {
                 throw new InvalidArgumentException("Block {$index}, an image, has no alternative text.");
             }
 
@@ -260,10 +265,36 @@ final class EmailCompiler
             })(),
             'email_text' => ['html' => self::paragraphs(self::scalar($block['text'] ?? null))],
             'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto']))],
-            'email_image' => ['url' => e(self::url($block['url'] ?? null, ['http', 'https'])), 'alt' => $text('alt'), 'width' => self::WIDTH - 64],
+            'email_image' => self::image($block),
             'email_spacer' => ['height' => max(0, min(self::MAX_SPACER, (int) self::scalar($block['height'] ?? 24)))],
             default => [],
         };
+    }
+
+    /**
+     * The image partial's values: its address, a 2x source where there is one, its size and its text.
+     *
+     * An image picked from the container arrives with the width and height it is shown at;
+     * one given by URL has no known height, so only its width is written, and `height: auto`
+     * keeps its shape. A decorative image's alternative text is written empty on purpose.
+     *
+     * @param  array<string, mixed>  $block  The image block.
+     * @return array<string, mixed> The partial's values.
+     */
+    private static function image(array $block): array
+    {
+        $width = is_int($block['width'] ?? null) && $block['width'] > 0 ? min($block['width'], self::IMAGE_WIDTH) : self::IMAGE_WIDTH;
+        $height = is_int($block['height'] ?? null) && $block['height'] > 0 ? $block['height'] : null;
+        // A comma ends a source in a srcset, so an address holding one is sent without it
+        $srcset = is_string($block['srcset'] ?? null) && ! str_contains($block['srcset'], ',') ? self::url($block['srcset'], ['http', 'https']) : null;
+
+        return [
+            'url' => e(self::url($block['url'] ?? null, ['http', 'https'])),
+            'srcset' => $srcset === null ? null : e($srcset).' 2x',
+            'alt' => ($block['decorative'] ?? false) === true ? '' : e(self::scalar($block['alt'] ?? null)),
+            'width' => $width,
+            'height' => $height,
+        ];
     }
 
     /**

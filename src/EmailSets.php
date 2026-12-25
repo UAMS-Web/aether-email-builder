@@ -10,6 +10,7 @@ use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Fieldset;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fieldset as FieldsetObject;
+use UAMSWeb\Aether\EmailBuilder\Rules\ImageInContainer;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
 /**
@@ -155,8 +156,8 @@ final class EmailSets
      * The fields are built each time the email content field reads its sets, from the set's
      * fieldset as Statamic finds it, so a host's own version of the fieldset keeps its other
      * fields, and nothing is written back to the fieldset: saving it in the Control Panel saves
-     * the URL field. An image saved with a URL still validates, because the asset is required
-     * only when the block has no URL.
+     * the URL field. Every image then needs an asset in the container: an image saved with a
+     * URL before the container was named is picked again before the campaign saves.
      *
      * @return ?list<array{handle: string, field: array<mixed>}> The fields, or null to keep the set as registered.
      */
@@ -170,7 +171,7 @@ final class EmailSets
         }
 
         // Copy the set's fields, putting the asset field where the URL field was
-        $asset = ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required_without:{this}.url']]];
+        $asset = ['handle' => self::IMAGE_ASSET, 'field' => ['type' => 'assets', 'display' => 'Image', 'instructions' => 'An image from the email images container.', 'container' => $container, 'max_files' => 1, 'mode' => 'list', 'validate' => ['required', 'new \\'.ImageInContainer::class]]];
         $fields = [];
         foreach ($fieldset->fields()->all() as $handle => $field) {
             if ($field instanceof Field) {

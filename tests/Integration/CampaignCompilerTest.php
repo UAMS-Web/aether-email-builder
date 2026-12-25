@@ -318,7 +318,7 @@ it('reads the content field into blocks, refusing a chunk that is not one', func
         ->and(fn (): array => CampaignCompiler::blocks('text'))->toThrow(InvalidArgumentException::class, 'is not a list of blocks');
 });
 
-it('refuses to save an image without alternative text', function (): void {
+it('refuses to save an image without alternative text unless it is decorative', function (): void {
     $blueprint = new Blueprint;
     $blueprint->setHandle('newsletter');
     $blueprint->setContents(TemplateBlueprints::contents(campaignTemplate(), 1));
@@ -331,7 +331,17 @@ it('refuses to save an image without alternative text', function (): void {
         throw new RuntimeException('The blueprint gave no validator.');
     }
 
-    expect(fn () => $validator->validate())->toThrow(ValidationException::class, 'The Alternative text field is required.');
+    expect(fn () => $validator->validate())->toThrow(ValidationException::class, 'Write the alternative text, or mark the image decorative if it adds nothing a reader needs.');
+
+    // Expect a decorative image to save with its alternative text empty
+    $decorative = ['type' => 'set', 'attrs' => ['id' => 'image', 'values' => ['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => '', 'decorative' => true]]];
+    $filled = $blueprint->fields()->addValues(['title' => 'Spring', 'subject' => 'News', TemplateBlueprints::CONTENT_FIELD => [$decorative]]);
+    $validator = $filled instanceof Fields ? $filled->validator() : null;
+    if (! $validator instanceof Validator) {
+        throw new RuntimeException('The blueprint gave no validator.');
+    }
+
+    expect($validator->validate())->toBeArray();
 });
 
 it('offers rich text without headings, images, tables or code', function (): void {
