@@ -8,6 +8,7 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+use UAMSWeb\Aether\EmailBuilder\Http\Controllers\CampaignLivePreviewController;
 use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SignupController;
 use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SubscriberController;
 
@@ -20,6 +21,9 @@ use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SubscriberController;
 | session: a session would store the link, address and all, as the previous URL. The signed
 | token is what authorizes each of them, so they need no form token either, which is also
 | what a mail client's one-click unsubscribe (RFC 8058) sends.
+|
+| A campaign's live preview targets run with no session too: their address carries the
+| live preview token, which a session would store as the previous URL.
 */
 
 Route::post('signup', [SignupController::class, 'submit'])->name('aether-email-builder.signup.submit');
@@ -32,4 +36,7 @@ Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, Pr
     Route::post('preferences', [SubscriberController::class, 'update'])->name('aether-email-builder.signup.preferences.update');
     Route::get('unsubscribe', [SubscriberController::class, 'unsubscribePage'])->name('aether-email-builder.signup.unsubscribe');
     Route::post('unsubscribe', [SubscriberController::class, 'unsubscribe'])->name('aether-email-builder.signup.unsubscribed');
+    Route::get('preview/{part}', CampaignLivePreviewController::class)
+        ->whereIn('part', CampaignLivePreviewController::PARTS)
+        ->name('aether-email-builder.live-preview');
 });
