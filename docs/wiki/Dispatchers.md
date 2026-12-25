@@ -50,6 +50,14 @@ It says which of two cases happened, because the person's next step differs:
 - **Refused.** The service rejected the send, for example for a bad list identifier or a sender it does not accept. Nothing went out, so the send can be fixed and tried again.
 - **Uncertain.** The service may have accepted the send but did not confirm it, for example after a timeout. The person checks the service before trying again, so no recipient gets the campaign twice.
 
+## Lists, senders and the campaign's sending fields
+
+**The list registry.** Each list a campaign can go to is an entry in the `list_collection` collection (`campaign_lists` by default), which the site creates and the add-on serves the blueprint for: the list's name, its ID in Sendy, and its last complaint rate, the share of the last send's recipients who reported it as spam. The entry's site is the site that owns the list. The registry records the list, never its members: subscribers stay in Sendy, and neither the registry nor a campaign has an address field. Sendy's API cannot create a list or report a complaint rate, so a list is made in Sendy and registered here by its ID, and the rate is entered after each send.
+
+**Senders.** The `sending.senders` config lists the approved senders by handle, each a from name, a from address and a reply-to address. A campaign picks one; no free-form from address is offered.
+
+**A campaign's Sending tab.** Its lists, picked from the registry; its sender; a send time, or none to send once approved; and its open and click tracking, aggregate-only by default, where per-recipient tracking needs a written reason.
+
 ## The dispatchers the add-on ships
 
 The `sending.dispatcher` config chooses one ([Reference](Reference.md)); a host that binds its own `CampaignDispatcher` overrides it.
