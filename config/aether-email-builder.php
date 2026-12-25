@@ -44,6 +44,11 @@ return [
     // picker. Create the collection in your site; the add-on supplies only its blueprints.
     'campaign_collection' => 'campaigns',
 
+    // The handle of the collection whose entries register the sending service's lists: the
+    // list's ID in Sendy and its metadata, never its members. Create the collection in your
+    // site (localized if your sites own different lists); the add-on supplies its blueprint.
+    'list_collection' => 'campaign_lists',
+
     // Templates your site adds beside the add-on's own, by handle, such as:
     //
     //     'event' => [
@@ -184,6 +189,13 @@ return [
 
         // The timezone a scheduled send's time is given to Sendy in.
         'sendy_timezone' => env('AETHER_EMAIL_BUILDER_SENDY_TIMEZONE', 'America/Chicago'),
+
+        // The approved senders a campaign is sent from, by a handle of your choosing, such as:
+        //
+        //     'news' => ['name' => 'UAMS News', 'email' => 'news@example.org', 'reply_to' => 'news@example.org'],
+        //
+        // A campaign picks one by handle; no free-form from address is offered.
+        'senders' => [],
 
     ],
 

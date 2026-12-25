@@ -6,8 +6,12 @@ namespace UAMSWeb\Aether\EmailBuilder\Templates;
 
 use RuntimeException;
 use Statamic\Facades\YAML;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
+use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
  * Writes one campaign blueprint per registered template, so the blueprint is the lock.
@@ -48,8 +52,9 @@ final class TemplateBlueprints
      */
     public static function contents(EmailTemplate $template, int $order): array
     {
-        // Show the UTM values a blank field falls back to
+        // Show the UTM values a blank field falls back to, and offer the approved senders
         $utm = LinkSettings::defaults(config('aether-email-builder.links'));
+        $senders = Senders::fromConfig(config('aether-email-builder.sending.senders'));
 
         return [
             'title' => $template->label,
@@ -76,6 +81,19 @@ final class TemplateBlueprints
                             ['handle' => 'utm_source', 'field' => ['type' => 'text', 'display' => 'UTM source', 'width' => 33, 'placeholder' => $utm['utm_source']]],
                             ['handle' => 'utm_medium', 'field' => ['type' => 'text', 'display' => 'UTM medium', 'width' => 33, 'placeholder' => $utm['utm_medium']]],
                             ['handle' => 'utm_campaign', 'field' => ['type' => 'text', 'display' => 'UTM campaign', 'width' => 33, 'placeholder' => 'The campaign slug']],
+                        ],
+                    ]],
+                ],
+                'sending' => [
+                    'display' => 'Sending',
+                    'sections' => [[
+                        'instructions' => 'Who the campaign goes to and from, and when. It is sent only once it passes preflight and someone other than its author approves it.',
+                        'fields' => [
+                            ['handle' => CampaignLists::CAMPAIGN_FIELD, 'field' => ['type' => 'entries', 'display' => 'Lists', 'instructions' => 'The lists in Sendy the campaign goes to, from the list registry.', 'collections' => [ServiceProvider::listCollection()], 'create' => false, 'mode' => 'select']],
+                            ['handle' => 'sender', 'field' => ['type' => 'select', 'display' => 'Sender', 'instructions' => 'Who the campaign is from, from the approved senders.', 'options' => $senders->options(), 'clearable' => true]],
+                            ['handle' => 'send_at', 'field' => ['type' => 'date', 'display' => 'Send at', 'instructions' => 'Leave blank to send as soon as it is approved. Sendy sends only on five-minute marks, such as 9:05.', 'time_enabled' => true, 'mode' => 'single']],
+                            ['handle' => 'tracking', 'field' => ['type' => 'button_group', 'display' => 'Open and click tracking', 'options' => [Tracking::Aggregate->value => 'Aggregate only', Tracking::PerRecipient->value => 'Per recipient'], 'default' => Tracking::Aggregate->value]],
+                            ['handle' => 'tracking_justification', 'field' => ['type' => 'textarea', 'display' => 'Why per-recipient tracking', 'instructions' => 'Per-recipient tracking ties each open and click to a person, so it needs a recorded reason.', 'if' => ['tracking' => 'equals '.Tracking::PerRecipient->value], 'validate' => ['required_if:tracking,'.Tracking::PerRecipient->value]]],
                         ],
                     ]],
                 ],

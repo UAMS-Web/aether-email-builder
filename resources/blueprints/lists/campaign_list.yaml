@@ -1,0 +1,34 @@
+title: 'Campaign list'
+tabs:
+  main:
+    display: Main
+    sections:
+      -
+        instructions: 'A list in Sendy, registered here by its ID. The add-on records the list, never its members: subscribers stay in Sendy.'
+        fields:
+          -
+            handle: title
+            field:
+              type: text
+              display: 'List name'
+              validate:
+                - required
+          -
+            handle: sendy_list_id
+            field:
+              type: text
+              display: 'Sendy list ID'
+              instructions: 'The ID Sendy shows for the list under View all lists.'
+              validate:
+                - required
+          -
+            handle: last_complaint_rate
+            field:
+              type: float
+              display: 'Last complaint rate (%)'
+              instructions: "The share of the last send's recipients who reported it as spam, from Sendy's campaign report. Sendy's API does not report it, so it is entered here after each send."
+              validate:
+                - nullable
+                - numeric
+                - min:0
+                - max:100

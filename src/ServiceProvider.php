@@ -25,6 +25,7 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
@@ -157,6 +158,9 @@ class ServiceProvider extends AddonServiceProvider
             return new SendyClient($app->make(Factory::class), (string) $settings->sendyUrl, (string) $settings->apiKey);
         });
 
+        // Read the approved senders once
+        $this->app->singleton(Senders::class, fn (): Senders => Senders::fromConfig(config('aether-email-builder.sending.senders')));
+
         // Hand frozen sends to the configured dispatcher, unless the host binds its own
         $this->app->bindIf(CampaignDispatcher::class, fn (Application $app): CampaignDispatcher => self::dispatcher($app));
 
@@ -212,9 +216,10 @@ class ServiceProvider extends AddonServiceProvider
             ['label' => 'Preflight', 'format' => $prefix.'preflight', 'refresh' => true],
         ]);
 
-        // Serve the written blueprints as the campaign collection's
+        // Serve the written blueprints as the campaign collection's, and the list blueprint as the list collection's
         $directory = self::templateBlueprintDirectory();
         Blueprint::addNamespace('collections.'.self::campaignCollection(), $directory);
+        Blueprint::addNamespace('collections.'.self::listCollection(), __DIR__.'/../resources/blueprints/lists');
 
         // Write them once every add-on has booted. Statamic runs each add-on's bootAddon() inside
         // one of Laravel's booted callbacks; a callback added there runs at once, while Statamic
@@ -270,6 +275,16 @@ class ServiceProvider extends AddonServiceProvider
         $handle = config('aether-email-builder.campaign_collection');
 
         return is_string($handle) && $handle !== '' ? $handle : 'campaigns';
+    }
+
+    /**
+     * The handle of the list collection, whose entries register the sending service's lists.
+     */
+    public static function listCollection(): string
+    {
+        $handle = config('aether-email-builder.list_collection');
+
+        return is_string($handle) && $handle !== '' ? $handle : 'campaign_lists';
     }
 
     /**
