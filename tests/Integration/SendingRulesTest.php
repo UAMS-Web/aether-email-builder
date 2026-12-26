@@ -11,8 +11,13 @@ use Statamic\Facades\Entry;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Dns\SystemDnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\ComplaintRate;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\SenderAuthentication;
@@ -362,4 +367,37 @@ it('reads DKIM selectors by lower-case domain', function (): void {
     expect(GenericRules::dkimSelectors(['Example.ORG' => ['s1', 's2']]))->toBe(['example.org' => ['s1', 's2']])
         ->and(GenericRules::dkimSelectors(null))->toBe([])
         ->and(GenericRules::complaintRateLimit(0.3))->toBe(0.3);
+});
+
+it('lets a host rule read the lists a campaign goes to, with the fields the host adds to them', function (): void {
+    useDns(passingDns());
+    rulesList('aeb-list-patients', ['provenance' => 'patient_derived']);
+    rulesList('aeb-list-press', ['provenance' => 'public']);
+    app(PreflightRules::class)->add(new class implements PreflightRule
+    {
+        public function check(PreflightCampaign $campaign): array
+        {
+            $findings = [];
+            foreach ($campaign->lists() as $list) {
+                if ($list->value('provenance') === 'patient_derived' && $list->value('authorization_basis') === null) {
+                    $findings[] = Finding::blocker('example.authorization_basis', "Record the authorization basis of {$list->id}.", '45 CFR 164.508');
+                }
+            }
+
+            return $findings;
+        }
+    });
+
+    $campaign = rulesCampaign(['lists' => ['aeb-list-press', 'aeb-list-patients', 'aeb-missing']]);
+    expect(ruleMessages($campaign, 'example.authorization_basis'))->toBe(['Record the authorization basis of aeb-list-patients.']);
+
+    $campaign->setSupplement('lists', ['aeb-list-press']);
+    expect(ruleMessages($campaign, 'example.authorization_basis'))->toBe([]);
+});
+
+it('gives a list with no registry entry no fields', function (): void {
+    $list = new CampaignList('aeb-list-bare', 'Bare', 'sendy-bare', 'default', null);
+
+    expect($list->value('provenance'))->toBeNull()
+        ->and(app(CampaignLists::class)->find('aeb-missing'))->toBeNull();
 });

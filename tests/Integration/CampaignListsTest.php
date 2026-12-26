@@ -131,9 +131,9 @@ it('follows the configured list collection', function (): void {
 });
 
 it('reads a published registry entry as its list, with the site that owns it', function (): void {
-    registryEntry('aeb-list-news', ['title' => 'Monthly news', 'sendy_list_id' => ' abc123 ', 'last_complaint_rate' => '0.12']);
+    $entry = registryEntry('aeb-list-news', ['title' => 'Monthly news', 'sendy_list_id' => ' abc123 ', 'last_complaint_rate' => '0.12']);
 
-    expect(app(CampaignLists::class)->find('aeb-list-news'))->toEqual(new CampaignList('aeb-list-news', 'Monthly news', 'abc123', 'default', 0.12));
+    expect(app(CampaignLists::class)->find('aeb-list-news'))->toEqual(new CampaignList('aeb-list-news', 'Monthly news', 'abc123', 'default', 0.12, false, $entry));
 });
 
 it('reads an unrecorded or malformed complaint rate as not recorded', function (mixed $rate): void {

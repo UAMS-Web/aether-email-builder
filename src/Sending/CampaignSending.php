@@ -348,6 +348,12 @@ final readonly class CampaignSending
             $reasons[] = __('The send time cannot be read; pick it again, or clear it to send now.');
         }
 
+        // Per-recipient tracking ties opens and clicks to people, so it needs its recorded reason
+        $justification = $campaign->value('tracking_justification');
+        if (self::tracking($campaign) === Tracking::PerRecipient && (! is_string($justification) || trim($justification) === '')) {
+            $reasons[] = __('Per-recipient tracking needs a recorded reason; give one, or choose aggregate-only tracking.');
+        }
+
         return $reasons;
     }
 

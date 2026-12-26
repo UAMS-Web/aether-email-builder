@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
 use Statamic\Entries\Entry;
-use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
-use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -33,11 +31,9 @@ final readonly class ComplaintRate implements PreflightRule
     /**
      * The rule.
      *
-     * @param  CampaignLists  $lists  The list registry.
      * @param  float  $limit  The highest complaint rate, in percent, that does not block.
      */
     public function __construct(
-        private CampaignLists $lists,
         private float $limit,
     ) {}
 
@@ -46,16 +42,9 @@ final readonly class ComplaintRate implements PreflightRule
      */
     public function check(PreflightCampaign $campaign): array
     {
-        $entry = $campaign->entry;
-        if (! $entry instanceof Entry) {
-            return [];
-        }
-
-        $value = $entry->hasSupplement(CampaignLists::CAMPAIGN_FIELD) ? $entry->getSupplement(CampaignLists::CAMPAIGN_FIELD) : $entry->value(CampaignLists::CAMPAIGN_FIELD);
         $findings = [];
-        foreach (CampaignLists::idsIn($value) as $id) {
-            $list = $this->lists->find($id);
-            if ($list instanceof CampaignList && $list->lastComplaintRate !== null && $list->lastComplaintRate > $this->limit && ! $list->complaintRateReviewed) {
+        foreach ($campaign->lists() as $list) {
+            if ($list->lastComplaintRate !== null && $list->lastComplaintRate > $this->limit && ! $list->complaintRateReviewed) {
                 $findings[] = Finding::blocker(self::ID, "The list {$list->title} had a complaint rate of {$list->lastComplaintRate}% on its last send, over {$this->limit}%. Review its complaints in Sendy, then mark its rate reviewed in the list registry.", self::AUTHORITY);
             }
         }

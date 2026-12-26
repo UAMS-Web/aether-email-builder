@@ -56,7 +56,7 @@ It says which of two cases happened, because the person's next step differs:
 
 **Senders.** The `sending.senders` config lists the approved senders by handle, each a from name, a from address and a reply-to address. A campaign picks one; no free-form from address is offered.
 
-**A campaign's Sending tab.** Its lists, picked from the registry; its sender; a send time, or none to send once approved; and its open and click tracking, aggregate-only by default, where per-recipient tracking needs a written reason.
+**A campaign's Sending tab.** Its lists, picked from the registry; its sender; a send time, or none to send once approved; and its open and click tracking, aggregate-only by default, where per-recipient tracking needs a written reason. The editor asks for the reason, and approving or sending refuses per-recipient tracking without one, however the campaign was saved.
 
 ## Approving and sending
 

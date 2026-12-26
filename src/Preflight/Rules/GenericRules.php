@@ -7,7 +7,6 @@ namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 use InvalidArgumentException;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
-use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 use UAMSWeb\Aether\EmailBuilder\Preflight\RulePack;
 
@@ -98,7 +97,7 @@ final readonly class GenericRules implements RulePack
             new ImageTextRatio($this->wordsPerImage),
             new ImageWeight($this->imageMaxBytes, $this->animatedImageMaxBytes),
             new SenderAuthentication(app(DnsResolver::class), app(Senders::class), self::dkimSelectors(config('aether-email-builder.sending.dkim_selectors'))),
-            new ComplaintRate(app(CampaignLists::class), self::complaintRateLimit(config('aether-email-builder.sending.complaint_rate_limit', 0.3))),
+            new ComplaintRate(self::complaintRateLimit(config('aether-email-builder.sending.complaint_rate_limit', 0.3))),
         ];
     }
 
