@@ -296,3 +296,19 @@ it('refuses a malformed language tag', function (): void {
 it('refuses a column row with no column', function (): void {
     new EmailCompiler()->columns([]);
 })->throws(InvalidArgumentException::class, 'at least one column');
+
+it('puts back a link whose whole address decodes to a placeholder, and nothing else', function (): void {
+    $u = rawurlencode('[unsubscribe]');
+    $w = rawurlencode('[webversion]');
+    $html = "<a href=\"{$u}\">a</a><A HREF=\"{$w}\">b</A><a href=\"https://e.org/{$u}\">c</a><a href=\"{$u}?x=1\">d</a><a href=\"%5Bother%5D\">e</a><a data-href=\"{$u}\">f</a><a href=\"%5Ba&amp;b%5D\">g</a>";
+
+    expect(EmailCompiler::restorePlaceholders($html, ['[unsubscribe]', '[webversion]', '[a&b]']))->toBe(
+        "<a href=\"[unsubscribe]\">a</a><A HREF=\"[webversion]\">b</A><a href=\"https://e.org/{$u}\">c</a><a href=\"{$u}?x=1\">d</a><a href=\"%5Bother%5D\">e</a><a data-href=\"{$u}\">f</a><a href=\"[a&amp;b]\">g</a>",
+    );
+});
+
+it('leaves the document alone when there are no placeholders', function (): void {
+    $html = '<a href="'.rawurlencode('[unsubscribe]').'">a</a>';
+
+    expect(EmailCompiler::restorePlaceholders($html, []))->toBe($html);
+});

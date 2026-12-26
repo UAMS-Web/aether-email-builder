@@ -429,3 +429,23 @@ it('offers rich text without headings, images, tables or code', function (): voi
 
     expect($field instanceof Field ? $field->get('buttons') : null)->toBe(['bold', 'italic', 'anchor', 'unorderedlist', 'orderedlist', 'removeformat']);
 });
+
+it('keeps each link placeholder byte for byte when the inliner percent-escapes it', function (): void {
+    // libxml 2.9 percent-escapes brackets and braces in an href when the inliner saves the
+    // document; links already escaped that way stand in for it on a libxml that does not
+    config(['aether-email-builder.unsubscribe_placeholder' => '{{unsubscribe_url}}']);
+    $web = rawurlencode('[webversion]');
+    $leave = rawurlencode('{{unsubscribe_url}}');
+    $default = rawurlencode('[unsubscribe]');
+    $blocks = [['type' => 'text', 'text' => "<p><a href=\"{$web}\">Web</a> <a href=\"{$leave}\">Leave</a> <a href=\"{$default}\">Default</a> <a href=\"https://example.com/?a%5B%5D=1\">Query</a> <a href=\"%5Bother%5D\">Other</a></p>"]];
+
+    $html = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), $blocks, campaignBrand(), 'News')->html->html;
+
+    expect($html)->toContain('<a href="[webversion]"')
+        ->and(substr_count($html, 'href="{{unsubscribe_url}}"'))->toBe(2)
+        ->and($html)->toContain('<a href="[unsubscribe]"')
+        ->and($html)->toContain('href="https://example.com/?a%5B%5D=1"')
+        ->and($html)->toContain('href="%5Bother%5D"')
+        ->and($html)->not->toContain($web)
+        ->and($html)->not->toContain($leave);
+});
