@@ -78,6 +78,10 @@ final readonly class SendyDispatcher implements CampaignDispatcher
             throw DispatchFailed::refused($this->service(), $record->id, 'no Sendy address or API key is configured.');
         }
 
+        if ($record->isOneOff()) {
+            throw DispatchFailed::refused($this->service(), $record->id, 'Sendy sends to its lists, and this is a one-off send to its own recipients; the mailer dispatcher sends those.');
+        }
+
         $reference = "{$record->title} [send {$record->id}]";
         $form = [
             'api_key' => $this->apiKey,

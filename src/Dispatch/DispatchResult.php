@@ -16,11 +16,13 @@ final readonly class DispatchResult
      * @param  string  $reference  The service's reference for the send, by which a person finds it there.
      * @param  DispatchState  $state  What the service reported.
      * @param  int|null  $recipients  The number of recipients, when the service reports it.
+     * @param  int  $rejected  The number of recipients the service refused one by one, such as a mailbox that does not exist.
      */
     public function __construct(
         public string $service,
         public string $reference,
         public DispatchState $state,
         public ?int $recipients = null,
+        public int $rejected = 0,
     ) {}
 }

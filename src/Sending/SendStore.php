@@ -240,7 +240,7 @@ final readonly class SendStore
      */
     public function dispatched(string $id, DispatchResult $result): void
     {
-        $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+        $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'rejected' => $result->rejected, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
     }
 
     /**
