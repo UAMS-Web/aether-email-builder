@@ -11,13 +11,13 @@ use Statamic\Contracts\Entries\CollectionRepository;
 use Statamic\Exceptions\CollectionNotFoundException;
 
 /**
- * The site's collection repository, with the add-on's campaign collection added where the site has none.
+ * The site's collection repository, with the add-on's collections added where the site has none.
  *
- * The add-on ships the campaign collection as a definition rather than as a file in the site, so a
- * site that requires the add-on can author campaigns without creating one. A site that has its own
- * collection of that handle keeps it: every read asks the site's repository first. Anything else,
- * such as saving, deleting and the preview targets, goes to the site's repository unchanged, so
- * saving the shipped collection writes it into the site, which then owns it.
+ * The add-on ships the campaign and list collections as definitions rather than as files in the
+ * site, so a site that requires the add-on can author campaigns without creating either. A site
+ * that has its own collection of a shipped handle keeps it: every read asks the site's repository
+ * first. Anything else, such as saving, deleting and the preview targets, goes to the site's
+ * repository unchanged, so saving a shipped collection writes it into the site, which then owns it.
  *
  * It is not final, because a facade mock is made from the class the facade resolves to, and a
  * site's tests that mock the `Collection` facade would fail on a final class.
@@ -25,7 +25,7 @@ use Statamic\Exceptions\CollectionNotFoundException;
 class ShippedCollections implements CollectionRepository
 {
     /**
-     * The shipped collection by handle, each made on first use.
+     * The shipped collections by handle, each made on first use.
      *
      * @var array<string, Collection>
      */
@@ -35,17 +35,15 @@ class ShippedCollections implements CollectionRepository
      * Wrap the site's repository.
      *
      * @param  CollectionRepository  $inner  The site's collection repository.
-     * @param  Closure(): string  $handle  The campaign collection's handle, read when it is needed.
-     * @param  Closure(Collection): Collection  $define  Sets up the shipped collection, made with that handle.
+     * @param  Closure(): array<string, Closure(Collection): Collection>  $definitions  Each shipped collection's set-up, by its handle, read when it is needed.
      */
     public function __construct(
         private readonly CollectionRepository $inner,
-        private readonly Closure $handle,
-        private readonly Closure $define,
+        private readonly Closure $definitions,
     ) {}
 
     /**
-     * The site's collections, and the shipped one when the site has none of its handle.
+     * The site's collections, and each shipped one whose handle the site has none of.
      *
      * @return IlluminateCollection<array-key, mixed>
      */
@@ -53,11 +51,11 @@ class ShippedCollections implements CollectionRepository
     public function all(): IlluminateCollection
     {
         $all = $this->inner->all();
-        $shipped = $this->shippedUnlessSiteHasOne();
+        $missing = $this->missingHandles();
 
         // Add to a copy, so a list the site's repository keeps is not changed; Statamic's lists are
         // indexed from 0, and a reader takes the first with [0]
-        return $shipped instanceof Collection ? $all->concat([$shipped])->values() : $all;
+        return $missing === [] ? $all : $all->concat(array_map($this->shipped(...), $missing))->values();
     }
 
     /**
@@ -72,7 +70,7 @@ class ShippedCollections implements CollectionRepository
     }
 
     /**
-     * The site's collection of a handle, or else the shipped one when the handle is its.
+     * The site's collection of a handle, or else the shipped one of that handle.
      *
      * @param  mixed  $handle  The handle.
      */
@@ -80,15 +78,15 @@ class ShippedCollections implements CollectionRepository
     public function findByHandle($handle): ?Collection
     {
         $found = $this->inner->findByHandle($handle);
-        if ($found instanceof Collection || $handle !== ($this->handle)()) {
+        if ($found instanceof Collection || ! is_string($handle) || ! array_key_exists($handle, ($this->definitions)())) {
             return $found;
         }
 
-        return $this->shipped();
+        return $this->shipped($handle);
     }
 
     /**
-     * The collection mounted on an entry; the shipped collection has no mount.
+     * The collection mounted on an entry; the shipped collections have no mount.
      *
      * @param  mixed  $mount  The entry.
      */
@@ -123,7 +121,7 @@ class ShippedCollections implements CollectionRepository
     }
 
     /**
-     * The handles of every collection, the shipped one included.
+     * The handles of every collection, the shipped ones included.
      *
      * @return IlluminateCollection<array-key, mixed>
      */
@@ -131,14 +129,14 @@ class ShippedCollections implements CollectionRepository
     public function handles(): IlluminateCollection
     {
         $handles = $this->inner->handles();
-        $handle = ($this->handle)();
+        $missing = $this->missingHandles();
 
         // Add to a copy indexed from 0, as Statamic's own list is; its entries fieldtype reads [0]
-        return $handles->contains($handle) ? $handles : $handles->concat([$handle])->values();
+        return $missing === [] ? $handles : $handles->concat($missing)->values();
     }
 
     /**
-     * Whether a collection of a handle exists, the shipped one included.
+     * Whether a collection of a handle exists, the shipped ones included.
      *
      * @param  string  $handle  The handle.
      */
@@ -149,7 +147,7 @@ class ShippedCollections implements CollectionRepository
     }
 
     /**
-     * The structured collections; the shipped collection has no structure.
+     * The structured collections; the shipped collections have no structure.
      *
      * @return IlluminateCollection<array-key, mixed>
      */
@@ -171,20 +169,24 @@ class ShippedCollections implements CollectionRepository
     }
 
     /**
-     * The shipped collection, or null when the site has its own of that handle.
+     * The shipped handles the site has no collection of, in the order they are defined.
+     *
+     * @return array<int, string>
      */
-    private function shippedUnlessSiteHasOne(): ?Collection
+    private function missingHandles(): array
     {
-        return $this->inner->handles()->contains(($this->handle)()) ? null : $this->shipped();
+        $site = $this->inner->handles();
+
+        return array_filter(array_keys(($this->definitions)()), static fn (string $handle): bool => ! $site->contains($handle));
     }
 
     /**
-     * The shipped collection, made once.
+     * The shipped collection of a handle, made once.
+     *
+     * @param  string  $handle  A shipped handle.
      */
-    private function shipped(): Collection
+    private function shipped(string $handle): Collection
     {
-        $handle = ($this->handle)();
-
-        return $this->shipped[$handle] ??= ($this->define)($this->inner->make($handle));
+        return $this->shipped[$handle] ??= (($this->definitions)()[$handle])($this->inner->make($handle));
     }
 }
