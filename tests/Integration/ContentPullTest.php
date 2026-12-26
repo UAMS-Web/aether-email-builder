@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
 use Statamic\Entries\Entry as EntryObject;
+use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Site;
@@ -267,3 +268,96 @@ it('keeps what it pulled in the sent copy and the archive page, whatever the pos
     expect(app(SendStore::class)->record($send)?->message->html->html)->toContain('Original')->not->toContain('Rewritten');
     expect((string) test()->get('/email-archive/'.(is_string($id = $campaign->id()) ? $id : ''))->assertOk()->getContent())->toContain('Original')->not->toContain('Rewritten');
 });
+
+it('keeps out of the newest what the collection keeps out of listings', function (): void {
+    $posts = Collection::findByHandle('posts') ?? throw new RuntimeException('There is no collection.');
+    $posts->futureDateBehavior('unlisted');
+    $posts->save();
+    pulledPost('shown', '2026-01-01');
+    pulledPost('embargoed', '2099-01-01');
+    pulledPost('moved', '2026-02-01', data: ['redirect' => 'mailto:news@example.org']);
+
+    $html = app(CampaignCompiler::class)->compile(pulledCampaign())->html->html;
+
+    expect($html)->toContain('Shown')->not->toContain('Embargoed')->not->toContain('Moved');
+});
+
+it('leaves out a pick that redirects to an address an email cannot link to', function (): void {
+    $moved = pulledPost('moved', '2026-02-01', data: ['redirect' => 'mailto:news@example.org']);
+
+    $compiled = app(CampaignCompiler::class)->compile(pulledCampaign(['picks' => [$moved]]));
+
+    expect($compiled->text)->not->toContain('Moved');
+});
+
+it('matches a category saved as one value', function (): void {
+    pulledPost('single', '2026-01-01', data: ['post_categories' => 'aeb-research']);
+    pulledPost('other', '2026-02-01', data: ['post_categories' => 'aeb-clinic']);
+
+    $text = app(CampaignCompiler::class)->compile(pulledCampaign(['categories' => ['aeb-research']]))->text;
+
+    expect($text)->toContain('Single')->not->toContain('Other');
+});
+
+it('writes a summary as the reader should see it', function (): void {
+    pulledPost('pressure', '2026-01-01', data: ['description' => '<p>Target BP <140/90</p><p>Heart&nbsp;care &amp; more</p>']);
+
+    $text = app(CampaignCompiler::class)->compile(pulledCampaign())->text;
+
+    expect($text)->toContain('Target BP <140/90 Heart care & more');
+});
+
+it('dates a timed post in the display timezone', function (): void {
+    config(['statamic.system.display_timezone' => 'America/Chicago']);
+    $blueprint = Blueprint::make('post');
+    $blueprint->setNamespace('collections.posts');
+    $blueprint->setContents(['fields' => [['handle' => 'date', 'field' => ['type' => 'date', 'time_enabled' => true]]]]);
+    $blueprint->save();
+    pulledPost('evening', '2026-03-02-0100');
+
+    $text = app(CampaignCompiler::class)->compile(pulledCampaign())->text;
+
+    expect($text)->toContain('March 1, 2026');
+});
+
+it('turns a failing source into a preflight blocker', function (): void {
+    app(ContentSources::class)->register('email_events', new class implements ContentSource
+    {
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function fields(): array
+        {
+            return [];
+        }
+
+        public function select(array $values, SendingSite $site): ContentSelection
+        {
+            throw new RuntimeException('The feed timed out.');
+        }
+    });
+
+    $blockers = app(CampaignPreflight::class)->check(pulledCampaign(set: 'email_events'))->blockers();
+
+    expect(implode(' ', array_column($blockers, 'message')))->toContain("could not be read from the source of 'email_events'");
+});
+
+it('counts a content set’s headings in the heading order', function (?string $heading): void {
+    pulledPost('one', '2026-01-01');
+    $campaign = pulledCampaign();
+    $campaign->set('email_builder', [
+        ['type' => 'set', 'attrs' => ['id' => 'h', 'values' => ['type' => 'email_heading', 'level' => 'h1', 'text' => 'Top']]],
+        ['type' => 'set', 'attrs' => ['id' => 'a', 'values' => ['type' => 'email_news', 'heading' => $heading]]],
+        ['type' => 'set', 'attrs' => ['id' => 'd', 'values' => ['type' => 'email_heading', 'level' => 'h3', 'text' => 'Deep']]],
+    ]);
+
+    $findings = collect(app(CampaignPreflight::class)->check($campaign)->warnings())->where('rule', 'generic.heading_order');
+
+    // Without the set's own headings, the level 3 after the level 1 would skip a level
+    expect($findings->count())->toBe(0);
+})->with([
+    'headed' => ['Latest news'],
+    'with no heading' => [null],
+]);

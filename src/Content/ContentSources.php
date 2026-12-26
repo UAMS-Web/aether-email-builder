@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Content;
 
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Statamic\Sites\Site;
+use Throwable;
 
 /**
  * The sources of the content sets, by set handle.
@@ -95,7 +97,15 @@ final class ContentSources
             }
 
             $source = $this->find($type) ?? throw new InvalidArgumentException("Block {$index} is the set '{$type}', which has no content source.");
-            $selection = $source->select($block, $site);
+            // A host's source reads what it likes; a failure is a finding, not an error page
+            try {
+                $selection = $source->select($block, $site);
+            } catch (Throwable $exception) {
+                Log::error("The content source of '{$type}' failed: {$exception->getMessage()}", ['set' => $type, 'site' => $site->handle(), 'exception' => $exception]);
+
+                throw new InvalidArgumentException("Block {$index} could not be read from the source of '{$type}'. Try again, or remove the block.", previous: $exception);
+            }
+
             $block['items'] = array_map(fn (ContentItem $item): array => [
                 'title' => $item->title,
                 'url' => $item->url,

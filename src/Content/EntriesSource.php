@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Content;
 
 use DateTimeInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Statamic\Entries\Collection as CollectionObject;
@@ -14,13 +15,16 @@ use Statamic\Facades\Entry as Entries;
 use Statamic\Query\Builder as StacheBuilder;
 use Statamic\Query\EloquentQueryBuilder as EloquentBuilder;
 use Statamic\Sites\Site;
+use Statamic\Statamic;
 
 /**
  * Lists entries of one collection: the ones picked, or else the newest of the sending site.
  *
  * With nothing picked, a dated collection gives its newest entries, narrowed to the chosen
  * categories; a collection without dates has no newest, so it lists only chosen categories.
- * Only published entries of the sending site with an address of their own are listed.
+ * Only published entries of the sending site with a web address of their own are listed. The
+ * newest also leave out what the collection keeps out of listings: a future or past date it
+ * does not show publicly, and an entry that redirects elsewhere.
  */
 final readonly class EntriesSource implements ContentSource
 {
@@ -73,16 +77,24 @@ final readonly class EntriesSource implements ContentSource
 
     public function fields(): array
     {
+        $categorized = $this->categoryField !== null && $this->categoryCollection !== null && Collection::handleExists($this->categoryCollection);
+        $collection = Collection::findByHandle($this->collection);
+        $empty = match (true) {
+            $collection instanceof CollectionObject && $collection->dated() === true => 'Leave empty to list the newest.',
+            $categorized => 'Or leave empty and choose categories.',
+            default => 'Nothing is listed until something is picked.',
+        };
+
         $fields = [['handle' => 'picks', 'field' => [
             'type' => 'entries',
             'display' => 'Picks',
-            'instructions' => 'Pick what to list, in order. Leave empty to list the newest.',
+            'instructions' => 'Pick what to list, in order. '.$empty,
             'collections' => [$this->collection],
             'max_items' => self::MAX,
             'create' => false,
         ]]];
 
-        if ($this->categoryField !== null && $this->categoryCollection !== null && Collection::handleExists($this->categoryCollection)) {
+        if ($categorized) {
             $fields[] = ['handle' => 'categories', 'field' => [
                 'type' => 'entries',
                 'display' => 'Categories',
@@ -141,6 +153,16 @@ final readonly class EntriesSource implements ContentSource
 
         $query->where('collection', $this->collection);
         $query->where('site', $site);
+        $query->whereNull('redirect');
+
+        // An unlisted date counts as published, so the collection's listing rule is applied too
+        if ($dated && $collection->futureDateBehavior() !== 'public') {
+            $query->where('date', '<=', now());
+        }
+
+        if ($dated && $collection->pastDateBehavior() !== 'public') {
+            $query->where('date', '>=', now());
+        }
         if (method_exists($query, 'whereStatus')) {
             $query->whereStatus('published');
         }
@@ -151,6 +173,9 @@ final readonly class EntriesSource implements ContentSource
                 foreach ($categories as $category) {
                     $nested->orWhereJsonContains($field, $category);
                 }
+
+                // A field that takes one category saves it as text, which the above never matches
+                $nested->orWhereIn($field, $categories);
             });
         }
 
@@ -182,17 +207,37 @@ final readonly class EntriesSource implements ContentSource
     {
         $url = $entry->url() === null ? null : $entry->absoluteUrl();
         $title = $entry->value('title');
-        if (! is_string($url) || ! is_string($title) || trim($title) === '') {
+        // A redirect can point at an address an email cannot link to
+        if (! is_string($url) || preg_match('#\Ahttps?://#i', $url) !== 1 || ! is_string($title) || trim($title) === '') {
             return null;
         }
 
         $summary = $this->summaryField === null ? null : $entry->value($this->summaryField);
-        $summary = is_string($summary) ? Str::limit(trim(strip_tags($summary)), self::SUMMARY) : '';
+        $summary = is_string($summary) ? Str::limit(self::plain($summary), self::SUMMARY) : '';
 
         $collection = $entry->collection();
         $date = $collection instanceof CollectionObject && $collection->dated() === true ? $entry->date() : null;
 
+        // A time of day is shown in the site's display timezone; a date alone is left as saved
+        if ($date instanceof Carbon && $entry->hasTime()) {
+            $date = $date->copy()->setTimezone(Statamic::displayTimezone());
+        }
+
         return new ContentItem(trim($title), $url, $summary, $date instanceof DateTimeInterface ? $date->format('F j, Y') : '');
+    }
+
+    /**
+     * A summary as plain text: tags removed and entities read. A `<` that opens no tag, as in
+     * "below <140", is text and stays.
+     *
+     * @param  string  $value  The saved text or HTML.
+     */
+    private static function plain(string $value): string
+    {
+        $value = (string) preg_replace('#</(?:p|div|li|h[1-6])>|<br\s*/?>#i', ' ', $value);
+        $value = (string) preg_replace('#<!--.*?-->|</?[a-z][^<>]*>#is', '', $value);
+
+        return Str::squish(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**

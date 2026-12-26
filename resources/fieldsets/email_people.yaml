@@ -12,7 +12,7 @@ fields:
     field:
       type: integer
       display: 'How many'
-      instructions: 'How many to list when nothing is picked, up to 10.'
+      instructions: 'How many to list from chosen categories, up to 10.'
       default: 3
       validate:
         - 'min:1'
