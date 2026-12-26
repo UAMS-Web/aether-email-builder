@@ -205,8 +205,10 @@ final readonly class Links implements PreflightRule
     {
         $text = $link['text'] === '' ? '' : " '{$link['text']}'";
 
-        return $link['kind'] === 'button'
-            ? "Block {$link['block']}, the button{$text},"
-            : "Block {$link['block']}'s rich-text link{$text}";
+        return match ($link['kind']) {
+            'button' => "Block {$link['block']}, the button{$text},",
+            'content item' => "Block {$link['block']}'s listed item{$text}",
+            default => "Block {$link['block']}'s rich-text link{$text}",
+        };
     }
 }

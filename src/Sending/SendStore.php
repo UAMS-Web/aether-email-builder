@@ -6,14 +6,18 @@ namespace UAMSWeb\Aether\EmailBuilder\Sending;
 
 use DateTimeImmutable;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedSend;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchState;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
@@ -340,6 +344,47 @@ final readonly class SendStore
     public function dispatched(string $id, DispatchResult $result): void
     {
         $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'rejected' => $result->rejected, 'suppressed' => $result->suppressed, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+        $this->list($id);
+    }
+
+    /**
+     * The newest send of a campaign that has gone out, or null when none has.
+     *
+     * A scheduled send has not gone out before its time. A one-off send is read as any other;
+     * what is returned holds none of its addresses.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     *
+     * @throws RuntimeException When a stored file cannot be read.
+     */
+    public function archived(string $campaignId): ?ArchivedSend
+    {
+        $sends = $this->read($this->archivePath($campaignId))['sends'] ?? [];
+        $newest = null;
+        $newestAt = null;
+        foreach (is_array($sends) ? $sends : [] as $id) {
+            $data = is_string($id) ? $this->read($this->sendPath($id)) : null;
+            $at = $data === null ? null : self::wentOut($data);
+
+            // The send that went out last, which is not always the one handed over last
+            if ($data !== null && $at instanceof DateTimeImmutable && (! $newestAt instanceof DateTimeImmutable || $at >= $newestAt)) {
+                [$newest, $newestAt] = [$data, $at];
+            }
+        }
+
+        if ($newest === null) {
+            return null;
+        }
+
+        $shared = is_array($newest['shared_values'] ?? null) ? array_filter($newest['shared_values'], is_string(...)) : [];
+
+        return new ArchivedSend(
+            self::string($newest, 'site'),
+            self::string($newest, 'subject'),
+            self::string($newest, 'preheader'),
+            self::string($newest, 'html'),
+            array_filter($shared, is_string(...), ARRAY_FILTER_USE_KEY),
+        );
     }
 
     /**
@@ -351,6 +396,64 @@ final readonly class SendStore
     public function failed(string $id, DispatchFailed $failure): void
     {
         $this->setOutcome($id, ['state' => $failure->uncertain ? 'uncertain' : 'refused', 'service' => $failure->service, 'answer' => $failure->answer, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * List a send under its campaign, for the archive, when the email it froze links there.
+     *
+     * A send compiled while the archive was off has no link, so it is never published, even
+     * once the archive is on again. The send has gone out whatever happens here, so a failure
+     * is logged rather than thrown, which would read as a failed send and invite another.
+     *
+     * @param  string  $id  The send's identifier.
+     */
+    private function list(string $id): void
+    {
+        try {
+            $data = $this->read($this->sendPath($id)) ?? [];
+            $campaignId = $data['campaign'] ?? null;
+            if (! is_string($campaignId) || ! str_contains(self::string($data, 'html'), 'class="aeb-webversion"')) {
+                return;
+            }
+
+            $path = $this->archivePath($campaignId);
+            Cache::lock('aether-email-builder:archive:'.$campaignId, 30)->block(10, function () use ($path, $campaignId, $id): void {
+                $sends = $this->read($path)['sends'] ?? [];
+                $this->write($path, ['campaign' => $campaignId, 'sends' => [...(is_array($sends) ? array_values($sends) : []), $id]]);
+            });
+        } catch (Throwable $throwable) {
+            Log::error("The send '{$id}' went out but could not be listed for its archive page: {$throwable->getMessage()}", ['send' => $id, 'exception' => $throwable]);
+        }
+    }
+
+    /**
+     * When a listed send went out, or null while it has not: taken by the service, and past
+     * its time when it was scheduled.
+     *
+     * @param  array<string, mixed>  $data  The stored send.
+     */
+    private static function wentOut(array $data): ?DateTimeImmutable
+    {
+        $outcome = is_array($data['outcome'] ?? null) ? $data['outcome'] : [];
+        $state = DispatchState::tryFrom(is_string($outcome['state'] ?? null) ? $outcome['state'] : '');
+        if (! $state instanceof DispatchState) {
+            return null;
+        }
+
+        $at = $state === DispatchState::Scheduled ? ($data['send_at'] ?? null) : ($outcome['at'] ?? null);
+        $at = is_string($at) ? new DateTimeImmutable($at) : null;
+
+        return $state === DispatchState::Scheduled && $at > now() ? null : $at;
+    }
+
+    /**
+     * The path of a campaign's listed sends.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function archivePath(string $campaignId): string
+    {
+        return $this->prefix.'/archive/'.self::safe($campaignId).'.json';
     }
 
     /**

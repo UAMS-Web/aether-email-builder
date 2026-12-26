@@ -257,3 +257,33 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** A per-site opt-out list in Sendy, subscribed then unsubscribed: it needs a list per site set up in Sendy and the registry, and briefly subscribes a person who never agreed to it, which can start the welcome and follow-up emails Sendy sends to new subscribers. Leaving it as built: the opt-out silently fails for non-members.
 
 **Residual.** The hash of a known address can be recomputed, so the record shows whether a given address opted out to anyone who can read the send disk. The record is kept for good, since it has to outlive every send.
+
+## 2026-12-25: A sent campaign's archive page is its frozen email, at an address made before the send (#20)
+
+**Decision.** The archive address is the sending site's address, `archive.path` and the campaign's entry identifier. It is compiled into the email as the view-in-browser link, so the approval covers it. The page shows the newest send of the campaign that has gone out, from that send's frozen HTML with the preheader, the web version line and the unsubscribe line removed and shared merge values filled. One-off sends have pages as list sends do, as decided on #21. A host puts the page in its own shell with `archive.layout`.
+
+**Why.** The link must be in the email before there is a send record, so the address cannot depend on one. Reading the frozen HTML rather than compiling again is what keeps the page equal to what was sent. The unsubscribe link is one recipient's and does not belong on a public page.
+
+**Rejected.** An address per send, which needs the send's identifier inside the message it freezes, and so a compile after approval. Saving the page as a file at dispatch, which would need rebuilding when the host's shell changes. Compiling the entry again on each view, which would show later edits. Using Sendy's `[webversion]`, which is hosted by Sendy outside the site and does not exist for a one-off.
+
+**Residual.** A campaign sent twice has one address, showing the newest send. The email's head styles (the narrow-screen and dark-mode rules) are not carried into the page. Deleting the campaign entry takes the page down; retention is UAMS-Web/uams-operations#361. A send left uncertain gets no page even where the service did send it.
+
+## 2026-12-25: The add-on ships the news, people and events sets, and a host can replace where each reads from (#20)
+
+**Decision.** `email_news`, `email_people` and `email_events` are add-on sets with one email-safe partial and one `ContentSource` contract. News and people read a configured entries collection by default; a host may register its own source for any set. A set with no usable source is not offered, so events has none until a host registers one. What a set lists is read when the campaign is compiled, so the approval covers it and the send freezes it. The handles follow the add-on's `email_` prefix rather than the longer block names written on #20.
+
+**Why.** The add-on owns the markup, the absolute and tagged addresses and the freeze; the host owns where its data lives. This is the seam the add-on already uses for brand values and preflight rules.
+
+**Rejected.** Generic configuration of collections and fields only, which does not fit an events feed and grows a field mapping with each host. The host registering whole sets, which leaves the ticket's sets out of the add-on and repeats them in every host. Reading content at dispatch, after approval, which would send what nobody reviewed.
+
+**Residual.** The default sources apply Statamic's published status and the sending site only; a host with its own visibility or syndication rules registers its own source. A post published after approval voids the approval of a campaign listing the newest.
+
+## 2026-12-25: A send is published only when the email it froze links to its archive page (#20)
+
+**Decision.** A send is listed for the archive when its frozen HTML carries the view-in-browser row, and the page shows the send that went out last, by scheduled time or dispatch time.
+
+**Why.** A send compiled while the archive was off had no link and no approval covering publication, so turning the archive back on must not publish it. A scheduled send handed over earlier can go out after an immediate one.
+
+**Rejected.** Listing every dispatched send and checking only the current config. Showing the send handed over last.
+
+**Residual.** A schedule cancelled inside the sending service still publishes at its time, since the add-on is not told.

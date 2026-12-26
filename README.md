@@ -24,7 +24,7 @@ php artisan vendor:publish --tag=aether-email-builder-config
 
 ## How it works
 
-A campaign is an entry in the campaign collection, written on one of a closed set of **email templates**. Each template allows a list of **email sets**, the blocks the campaign's content is built from: headings, text, buttons, images, dividers and spacers, with no block that takes HTML. The compiler turns those blocks into one email-safe HTML document and a plain-text part on each compile, adds the sending site's header and footer, and stores nothing on the entry. **Merge tags** put a value for each recipient into the text, filled at send time. **Preflight** rules check the compiled campaign, and its blockers stop a send; a dispatcher hands a campaign that passed to the sending service.
+A campaign is an entry in the campaign collection, written on one of a closed set of **email templates**. Each template allows a list of **email sets**, the blocks the campaign's content is built from: headings, text, buttons, images, dividers, spacers, and lists of news, people and events pulled from the site, with no block that takes HTML. The compiler turns those blocks into one email-safe HTML document and a plain-text part on each compile, adds the sending site's header and footer, and stores nothing on the entry. **Merge tags** put a value for each recipient into the text, filled at send time. **Preflight** rules check the compiled campaign, and its blockers stop a send; a dispatcher hands a campaign that passed to the sending service.
 
 The add-on sits between three neighbors, and leaves each its own job:
 
@@ -46,6 +46,7 @@ A campaign's blueprint carries a title, a **Subject**, a **Preheader** and its *
 
 `UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler::compile($entry)` compiles a campaign entry to its subject, preheader, HTML part and plain-text part. Both parts come from the same blocks on every compile, and nothing is stored on the entry. The header and footer come from the sending site, never from the campaign, so no campaign field can change them:
 
+- a **View this email in your browser** link above the header opens the campaign's [archive page](#archive), unless the archive is off;
 - the header carries the site's logo lockup and name, and its parent entity's lockup or name when it is part of one;
 - the footer carries the notices the template's profile calls for, the site's name and postal address, and an unsubscribe link whose address is the sending service's placeholder (`unsubscribe_placeholder`, `[unsubscribe]` by default, the placeholder Sendy uses).
 
@@ -67,6 +68,21 @@ The add-on reads these brand values from the `brand` config. A host that keeps t
 ```
 
 A site with no postal address compiles with the address left out, and the preflight check blocks the campaign.
+
+## News, people and events
+
+Three email sets list content the site already holds, so a newsletter is assembled by choosing rather than copying. Each takes a heading, and lists what is picked, in order, or else the newest of the sending site. Each item is linked by its absolute address with the campaign's UTM values. What a set lists is read when the campaign is compiled and is part of what is approved and sent, so editing a post afterward changes neither the sent email nor its archive page. A post published after approval changes what a "newest" set lists, which voids the approval.
+
+News and people read the collections the `content` config names; a set whose collection does not exist is not offered. The default sources list only published entries of the sending site, and know nothing of a site's own visibility or syndication rules, page protection included: a site with such rules binds its own source. Events has no default, and is offered once the host registers one:
+
+```php
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
+
+// In the host's service provider's boot()
+$this->app->make(ContentSources::class)->register('email_events', new LiveEventsSource);
+```
+
+A source implements `UAMSWeb\Aether\EmailBuilder\Content\ContentSource`: whether it is usable, the fields an editor chooses with, and the items for a sending site.
 
 ## Links
 
@@ -127,6 +143,23 @@ The action needs the **Send campaign test emails** permission (`send campaign te
     'per_hour' => 10,
 ],
 ```
+
+## Archive
+
+A sent campaign has a public page at `<sending site's address>/email-archive/<campaign id>`, which the email links to. It shows the email as it was frozen for the send, so later edits do not change it, without the preheader and the unsubscribe line. A campaign that has not been sent has no page, and a scheduled one has none before its time.
+
+**Every sent campaign is public at that address, one-off sends to pasted addresses included.** The address holds the campaign's identifier and nothing links to it but the email, but anyone who has it can read the page, and a search engine may index it. Turn the archive off where that is not wanted.
+
+```php
+// config/aether-email-builder.php
+'archive' => [
+    'enabled' => true,
+    'path' => 'email-archive',
+    'layout' => 'layout', // your site's Antlers layout; null for the add-on's plain page
+],
+```
+
+A host layout prints `{{ template_content }}`, and `{{ archive_head }}` in its `<head>` for the canonical link and the OpenGraph tags.
 
 ## Dispatchers
 

@@ -17,8 +17,10 @@ use Statamic\Fields\Blueprint;
 use Statamic\Fields\Value;
 use Statamic\Fields\Values;
 use Statamic\Sites\Site;
+use UAMSWeb\Aether\EmailBuilder\Archive\ArchivePages;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkPass;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
@@ -46,6 +48,7 @@ final readonly class CampaignCompiler
      * @param  EmailPalette  $palette  The colors to use.
      * @param  string  $unsubscribe  The unsubscribe link placeholder the sending service fills in.
      * @param  MergeTagRegistry  $mergeTags  The merge tags, which compile to placeholders.
+     * @param  ContentSources  $content  What the content sets list.
      */
     public function __construct(
         private EmailCompiler $compiler,
@@ -54,6 +57,7 @@ final readonly class CampaignCompiler
         private EmailPalette $palette,
         private string $unsubscribe,
         private MergeTagRegistry $mergeTags,
+        private ContentSources $content,
     ) {}
 
     /**
@@ -117,14 +121,20 @@ final readonly class CampaignCompiler
             'utm_campaign' => $campaignHandle,
         ], [$this->unsubscribe, '[webversion]']);
 
+        // Link the email to the archive page the campaign will have once it is sent
+        $siteHandle = $site->handle();
+        $webVersion = is_string($id) && is_string($siteHandle) ? ArchivePages::url($siteHandle, $id) : null;
+
         return new CampaignSource(
             $template,
-            $this->contentBlocks($entry, $site),
+            // What a content block lists is read now, so the compiled email holds it as it was
+            $this->content->fill($this->contentBlocks($entry, $site), $site),
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),
             is_string($lang) ? $lang : 'en',
             $links,
+            $webVersion,
         );
     }
 
@@ -192,7 +202,8 @@ final readonly class CampaignCompiler
     {
         // Make every link absolute and tagged once, so the HTML and text parts carry the same addresses
         $blocks = LinkPass::apply($source->blocks, $source->links);
-        $rows = $this->compiler->header($source->brand, $this->palette)
+        $rows = ($source->webVersion === null ? '' : $this->compiler->webVersion($source->webVersion, $this->palette))
+            .$this->compiler->header($source->brand, $this->palette)
             .$this->compiler->rows($source->template, $blocks, $this->palette)
             .$this->compiler->footer($source->brand, $this->unsubscribe, $this->palette);
 
@@ -203,7 +214,7 @@ final readonly class CampaignCompiler
             $tags($source->subject),
             $tags($source->preheader),
             new CompiledEmail($tags($this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang)->html)),
-            $tags(PlainText::of($blocks, $source->brand, $this->unsubscribe)),
+            $tags(PlainText::of($blocks, $source->brand, $this->unsubscribe, $source->webVersion)),
         );
     }
 

@@ -12,7 +12,7 @@ This is the companion #17 asks for. It describes what a campaign holds, what com
 
 ## Compiler contract
 
-`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader (a localization inherits these from its origin), and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state.
+`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader (a localization inherits these from its origin), and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state, except that a site whose URL is relative takes its address from the request (see [Web version and archive](#web-version-and-archive)).
 
 The result carries:
 
@@ -32,16 +32,21 @@ Compiling refuses, with an `InvalidArgumentException` naming the problem:
 - an image whose asset is no longer in the configured container, or a GIF or SVG whose container has no public URL;
 - a button address that is not absolute `http`, `https` or `mailto`, or an image or logo address that is not absolute `http` or `https`.
 
+## Content sets
+
+`email_news`, `email_people` and `email_events` list content from a `ContentSource`, registered by set handle on the `ContentSources` singleton. `CampaignCompiler::read()` asks the source for the sending site's items and writes them into the block, so everything after it, the link pass, both parts, preflight and the approval's fingerprint, sees one fixed list, and the frozen send holds it. `compileBlocks()` takes a block with its `items` already in it. Item addresses get the campaign's UTM values. Compiling refuses a content set with no usable source.
+
 ## Header and footer
 
 The header and footer come from the `BrandValues` the bound `BrandResolver` returns for the site and template. No campaign field reaches them.
 
 | Place | What it shows |
 | --- | --- |
+| Above the header | A **View this email in your browser** link to the campaign's archive page, unless the archive is off. |
 | Header | The site's logo lockup when it has one, the site's name, and the parent entity's lockup or name for a site that is part of one. |
 | Footer | The notices the template's profile calls for, the site's name and postal address, and an unsubscribe link whose address is the `unsubscribe_placeholder`. |
 
-The text part carries the same: the site and parent names first, and the notices, name, address and unsubscribe placeholder last.
+The text part carries the same: the web version line, then the site and parent names, and the notices, name, address and unsubscribe placeholder last.
 
 A site with no postal address compiles with the address left out. Sending such a campaign is what the preflight gate blocks, naming where the address is kept (`BrandValues::$postalAddressSource`).
 
@@ -56,6 +61,18 @@ A site with no postal address compiles with the address left out. Sending such a
 | Image | Its alternative text in brackets; nothing for a decorative image. |
 | Divider | A line of ten hyphens. |
 | Spacer | Nothing. |
+| News, People, Events | The heading, then each item's title, date or place, summary and address. Nothing when the set lists nothing. |
+
+## Web version and archive
+
+Each sent campaign has a public page. Its address is the sending site's address, then `archive.path` (`email-archive`), then the campaign's entry identifier, so it is known before the send: compiling writes the **View this email in your browser** link above the header and at the top of the text part, and an approval covers it. `archive.enabled` set to `false` writes no link and serves no page. A site whose URL is relative takes its host from the request that compiled the email, so give a sending site an absolute URL.
+
+- **When there is a page.** Once a send of the campaign has gone out: `sent` or `queued`, or `scheduled` and past its send time. An unsent or approved campaign, a refused or uncertain send, and a deleted campaign have none. Where a campaign was sent more than once, the newest send that has gone out is shown. A one-off send has a page as a list send does.
+- **What it shows.** The frozen HTML of that send, never a new compile, so editing the campaign, its brand values or a list afterward changes nothing. The preheader, the web version line and the unsubscribe line are left out, and a merge tag shows the value everyone was sent, or its fallback. The email's `<head>` styles are not carried into the page; its inline styles are.
+- **Address.** The page answers only at its own site's host and path, and is not found anywhere else.
+- **Shell and metadata.** `archive.layout` names the view the page is shown inside, a host's own Antlers layout, which prints `{{ template_content }}` and, in its head, `{{ archive_head }}`: the canonical link, the description and the OpenGraph tags. `title`, `description` and `canonical_url` are passed to it too. With no layout named, the add-on's plain one is used. Nothing asks a search engine not to index the page.
+
+A preview or a test send carries the same link, which is not found until the campaign is sent.
 
 ## Preflight
 
@@ -81,6 +98,7 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | `generic.subject` | warning | The subject is no longer than `subject_max_length` (60) characters, and not all capitals. | Email guardrail catalog (#16) |
 | `generic.preheader` | warning | The preheader is not blank, and no longer than `preheader_max_length` (100) characters. | Email guardrail catalog (#16) |
 | `generic.heading_order` | warning | No heading skips a level going down, such as a level 3 heading after a level 1, reading each level as the compiler renders it (level 2 when missing or not `h1` to `h3`). | WCAG 2.1 SC 1.3.1, level A |
+| `generic.content` | warning | Each content set lists something, and none of its picks is left out for not being published on the sending site. | Email guardrail catalog (#20) |
 | `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
 | `generic.image_weight` | warning | Each image picked from the container is no heavier than `image_max_bytes` (1,000,000), or `animated_image_max_bytes` (1,000,000) for an animated GIF, by the size of its uploaded file; one finding per image, naming the asset and its size in bytes. A GIF is animated when it names the NETSCAPE2.0 looping extension or has more than one frame control block. A still image is resized before it is sent, so its uploaded size is an upper bound. An image given by URL is not checked. | Email guardrail catalog (#11) |
 

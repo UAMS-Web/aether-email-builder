@@ -6,6 +6,7 @@ use Statamic\Facades\Fieldset;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fieldtype;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
@@ -45,6 +46,16 @@ function offeredSetHandles(string $type): array
     }
 
     return $handles;
+}
+
+/**
+ * The sets offered where no content source is usable: all but the content sets.
+ *
+ * @return list<string>
+ */
+function sourcelessSetHandles(): array
+{
+    return array_values(array_diff(array_keys(EmailSets::SETS), ContentSources::SETS));
 }
 
 /**
@@ -100,16 +111,16 @@ it('preloads the new values and defaults of every email set for a field on a sav
     $new = is_array($meta['new']) ? $meta['new'] : [];
     $defaults = is_array($meta['defaults']) ? $meta['defaults'] : [];
     $heading = is_array($defaults['email_heading'] ?? null) ? $defaults['email_heading'] : [];
-    expect(array_keys($new))->toEqualCanonicalizing(array_keys(EmailSets::SETS))
-        ->and(array_keys($defaults))->toEqualCanonicalizing(array_keys(EmailSets::SETS))
+    expect(array_keys($new))->toEqualCanonicalizing(sourcelessSetHandles())
+        ->and(array_keys($defaults))->toEqualCanonicalizing(sourcelessSetHandles())
         ->and($heading['level'] ?? null)->toBe('h2');
 });
 
 it('registers every email set in its own registry each under its fieldset in the add-on namespace', function (): void {
     $registry = app(EmailSets::class)->registry();
 
-    // Expect the six starting sets, in the order they are declared
-    expect($registry->handles(BlockRegistry::SET))->toBe(['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer']);
+    // Expect the six starting sets and the content sets, in the order they are declared
+    expect($registry->handles(BlockRegistry::SET))->toBe(['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer', 'email_news', 'email_people', 'email_events']);
 
     // Expect each set to import its fieldset from the add-on namespace
     $imports = [];
@@ -121,12 +132,12 @@ it('registers every email set in its own registry each under its fieldset in the
     }
 
     expect($imports['email_heading'])->toBe([['import' => 'aether-email-builder::email_heading']])
-        ->and($imports)->toHaveCount(6);
+        ->and($imports)->toHaveCount(9);
 });
 
 it('offers the email sets, and only them, in an email content field', function (): void {
-    // Expect every email set, and no page builder set
-    expect(offeredSetHandles('aether_email_content'))->toEqualCanonicalizing(array_keys(EmailSets::SETS));
+    // Expect every email set with no content source to wait for, and no page builder set
+    expect(offeredSetHandles('aether_email_content'))->toEqualCanonicalizing(sourcelessSetHandles());
 });
 
 it('offers no email set in a page builder article field', function (): void {
@@ -155,14 +166,14 @@ it('leaves a set named in email_blocks.disabled unregistered', function (): void
     // Expect every other set, and not the one turned off
     $handles = app(EmailSets::class)->registry()->handles(BlockRegistry::SET);
     expect($handles)->not->toContain('email_spacer')
-        ->and($handles)->toHaveCount(5);
+        ->and($handles)->toHaveCount(8);
 });
 
 it('registers every set when the disabled config is not a list', function (mixed $disabled): void {
     $sets = new EmailSets;
     $sets->register($disabled);
 
-    expect($sets->registry()->handles(BlockRegistry::SET))->toHaveCount(6);
+    expect($sets->registry()->handles(BlockRegistry::SET))->toHaveCount(9);
 })->with([
     'unset' => [null],
     'a string' => ['email_spacer'],
@@ -173,7 +184,7 @@ it('matches disabled handles strictly', function (): void {
     $sets->register([0, true]);
 
     // Expect no set turned off by a non-string entry
-    expect($sets->registry()->handles(BlockRegistry::SET))->toHaveCount(6);
+    expect($sets->registry()->handles(BlockRegistry::SET))->toHaveCount(9);
 });
 
 it('defaults the disabled list to empty', function (): void {

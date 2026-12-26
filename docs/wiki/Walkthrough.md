@@ -57,6 +57,10 @@ Since v0.2.0. Choose **Send test email** from the entry's actions menu. The form
 
 Each address gets its own message through the site's mailer, with `[Test] ` before the subject and a banner above the campaign, so it cannot be mistaken for a real send. Its unsubscribe link points at a sample address. A user other than a super user needs the **Send campaign test emails** permission to see the action.
 
+## After the send
+
+Every sent campaign has a public page at `<your site>/email-archive/<campaign id>`, which the email's **View this email in your browser** link opens. It shows the email as it was sent, and is public for a one-off send too. The [README](https://github.com/UAMS-Web/aether-email-builder#archive) says how to put it inside your site's layout or turn it off.
+
 ## Go further
 
 - [Reference](Reference.md): the palette, preflight limits, extra templates and the other settings.

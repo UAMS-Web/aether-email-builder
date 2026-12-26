@@ -37,6 +37,7 @@ use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\MailerDispatcher;
@@ -84,7 +85,7 @@ class ServiceProvider extends AddonServiceProvider
         'newsletter' => [
             'label' => 'Newsletter',
             'layout' => 'aether-email-builder::email.layouts.newsletter',
-            'sets' => ['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer'],
+            'sets' => ['email_heading', 'email_text', 'email_button', 'email_image', 'email_divider', 'email_spacer', 'email_news', 'email_people', 'email_events'],
             'profile' => 'newsletter',
         ],
     ];
@@ -92,13 +93,15 @@ class ServiceProvider extends AddonServiceProvider
     /**
      * The add-on's routes: in the Control Panel, a campaign's preview page, the email it frames, and its parts as
      * downloads; under Statamic's action prefix, the public signup form's submission, its confirmation, the
-     * preference center and the unsubscribe landings.
+     * preference center and the unsubscribe landings; at
+     * each site's address, a sent campaign's archive page.
      *
      * @var array<string, string>
      */
     protected $routes = [
         'cp' => __DIR__.'/../routes/cp.php',
         'actions' => __DIR__.'/../routes/actions.php',
+        'web' => __DIR__.'/../routes/web.php',
     ];
 
     /**
@@ -158,6 +161,7 @@ class ServiceProvider extends AddonServiceProvider
 
         // Share one merge tag registry, holding the defaults; a host adds its own from its boot()
         $this->app->singleton(MergeTagRegistry::class, MergeTagRegistry::withDefaults(...));
+        $this->app->singleton(ContentSources::class, fn (): ContentSources => ContentSources::fromConfig(config('aether-email-builder.content')));
 
         // Read brand values from the config unless the host binds its own resolver, and compile
         // campaigns with the configured palette and unsubscribe placeholder
@@ -169,6 +173,7 @@ class ServiceProvider extends AddonServiceProvider
             EmailPalette::fromConfig(config('aether-email-builder.palette')),
             self::unsubscribePlaceholder(),
             $app->make(MergeTagRegistry::class),
+            $app->make(ContentSources::class),
         ));
 
         // Check campaigns against the add-on's generic rules, and any pack the host adds in its own boot()

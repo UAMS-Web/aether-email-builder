@@ -1,6 +1,6 @@
 A dispatcher hands a checked, compiled campaign to a sending service. This page is the contract every dispatcher keeps, so a host or a later release can add a service without changing the add-on, and the order in which the add-on's gate runs before any dispatcher is called.
 
-The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy, mailer and log dispatchers, the approval step and the send action exist. A one-off send has no archive page yet; [#20](https://github.com/UAMS-Web/aether-email-builder/issues/20) builds archive pages for every send.
+The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy, mailer and log dispatchers, the approval step and the send action exist. Every send that goes out has a public [archive page](https://github.com/UAMS-Web/aether-email-builder#archive), one-off sends included ([#20](https://github.com/UAMS-Web/aether-email-builder/issues/20)).
 
 ## The flow
 

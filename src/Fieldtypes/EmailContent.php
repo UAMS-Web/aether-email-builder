@@ -7,6 +7,8 @@ namespace UAMSWeb\Aether\EmailBuilder\Fieldtypes;
 use Illuminate\Support\Arr;
 use Statamic\Fields\Field;
 use Statamic\Fieldtypes\Bard;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSource;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Rules\AllowedEmailSets;
@@ -61,7 +63,8 @@ class EmailContent extends Bard
         // Replace the sets with the registered email sets, narrowed to the field's allowed list
         $config = Arr::wrap(parent::config());
         $sets = app(EmailSets::class);
-        $config['sets'] = self::allowedOnly(self::withImageFields($sets->registry()->grouped(BlockRegistry::SET), $sets->imageFields()), $config['allowed_sets'] ?? null);
+        $groups = self::withImageFields($sets->registry()->grouped(BlockRegistry::SET), $sets->imageFields());
+        $config['sets'] = self::allowedOnly(self::withContentSources($groups, app(ContentSources::class)), $config['allowed_sets'] ?? null);
 
         return $key === null ? $config : ($config[$key] ?? $fallback);
     }
@@ -110,6 +113,41 @@ class EmailContent extends Bard
         }
 
         return $groups;
+    }
+
+    /**
+     * Give each content set its source's fields before its own, and drop one with no source.
+     *
+     * @param  array<string, array<string, mixed>>  $groups  The grouped sets config.
+     * @param  ContentSources  $sources  The content sources.
+     * @return array<string, array<string, mixed>> The groups, and only those that still hold a set.
+     */
+    private static function withContentSources(array $groups, ContentSources $sources): array
+    {
+        $result = [];
+        foreach ($groups as $handle => $group) {
+            $sets = is_array($group['sets'] ?? null) ? $group['sets'] : [];
+            foreach (ContentSources::SETS as $set) {
+                if (! is_array($sets[$set] ?? null)) {
+                    continue;
+                }
+
+                $source = $sources->find($set);
+                if (! $source instanceof ContentSource) {
+                    unset($sets[$set]);
+
+                    continue;
+                }
+
+                $sets[$set]['fields'] = [...$source->fields(), ...app(EmailSets::class)->fields($set)];
+            }
+
+            if ($sets !== []) {
+                $result[$handle] = [...$group, 'sets' => $sets];
+            }
+        }
+
+        return $result;
     }
 
     /**

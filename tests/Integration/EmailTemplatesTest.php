@@ -8,6 +8,7 @@ use Statamic\Facades\Collection;
 use Statamic\Fields\Blueprint;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fieldtype;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
@@ -114,7 +115,7 @@ it('offers exactly a template allowed sets in its blueprint', function (): void 
 
     // Expect the two allowed sets and no other, and every set in the newsletter
     expect(blueprintSetHandles(campaignBlueprints()['event']))->toEqualCanonicalizing(['email_heading', 'email_button'])
-        ->and(blueprintSetHandles(campaignBlueprints()['newsletter']))->toEqualCanonicalizing(array_keys(EmailSets::SETS));
+        ->and(blueprintSetHandles(campaignBlueprints()['newsletter']))->toEqualCanonicalizing(array_diff(array_keys(EmailSets::SETS), ContentSources::SETS));
 });
 
 it('refuses a template that names an unknown set, naming the set', function (): void {
