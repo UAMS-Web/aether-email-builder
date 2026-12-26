@@ -73,7 +73,7 @@ A site with no postal address compiles with the address left out, and the prefli
 
 Three email sets list content the site already holds, so a newsletter is assembled by choosing rather than copying. Each takes a heading, and lists what is picked, in order, or else the newest of the sending site. Each item is linked by its absolute address with the campaign's UTM values. What a set lists is read when the campaign is compiled and is part of what is approved and sent, so editing a post afterward changes neither the sent email nor its archive page. A post published after approval changes what a "newest" set lists, which voids the approval.
 
-News and people read the collections the `content` config names; a set whose collection does not exist is not offered. The default sources list only published entries of the sending site, and know nothing of a site's own visibility or syndication rules: a site with such rules binds its own source. Events has no default, and is offered once the host registers one:
+News and people read the collections the `content` config names; a set whose collection does not exist is not offered. The default sources list only published entries of the sending site, and know nothing of a site's own visibility or syndication rules, page protection included: a site with such rules binds its own source. Events has no default, and is offered once the host registers one:
 
 ```php
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
