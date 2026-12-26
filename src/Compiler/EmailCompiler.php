@@ -435,7 +435,7 @@ final class EmailCompiler
         $css = <<<CSS
             .aeb-background { background-color: {$c['background']}; }
             .aeb-surface { background-color: {$c['surface']}; }
-            .aeb-cell { padding: 0 32px; }
+            .aeb-cell { padding: 0 32px; overflow-wrap: anywhere; word-break: break-word; }
             .aeb-text { color: {$c['text']}; font-family: {$font}; font-size: 16px; line-height: 24px; }
             .aeb-text p { margin: 0 0 16px 0; }
             .aeb-text a { color: {$c['link']}; text-decoration: underline; }
