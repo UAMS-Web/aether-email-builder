@@ -301,6 +301,16 @@ it('answers at its address with a trailing slash', function (): void {
     expect($response->getStatusCode())->toBe(200);
 });
 
+it('wraps a long word in the email and in the page heading, so a narrow screen need not scroll sideways', function (): void {
+    $campaign = archiveCampaign();
+    archiveSend($campaign);
+
+    $html = (string) test()->get('/email-archive/'.archiveId($campaign))->assertOk()->getContent();
+
+    expect($html)->toMatch('#<td class="aeb-cell[^"]*"[^>]*overflow-wrap: anywhere; word-break: break-word;#')
+        ->toContain('.aeb-archive > h1 { overflow-wrap: anywhere; }');
+});
+
 it('has no page for a campaign that is unsent, or only approved', function (): void {
     $campaign = archiveCampaign();
     test()->get('/email-archive/'.archiveId($campaign))->assertNotFound();
