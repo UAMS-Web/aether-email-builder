@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use JsonException;
 use RuntimeException;
+use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
@@ -75,6 +76,35 @@ final readonly class SendStore
             'reason' => $approval->reason,
             'fingerprint' => $approval->fingerprint,
         ]);
+    }
+
+    /**
+     * The identifiers of every user who has saved a campaign.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @return list<string>
+     *
+     * @throws RuntimeException When the stored list cannot be read.
+     */
+    public function contributors(string $campaignId): array
+    {
+        $users = $this->read($this->contributorsPath($campaignId))['users'] ?? [];
+
+        return is_array($users) ? array_values(array_filter($users, is_string(...))) : [];
+    }
+
+    /**
+     * Record that a user saved a campaign, so they cannot review it.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @param  string  $userId  The user's identifier.
+     */
+    public function addContributor(string $campaignId, string $userId): void
+    {
+        $users = $this->contributors($campaignId);
+        if (! in_array($userId, $users, true)) {
+            $this->write($this->contributorsPath($campaignId), ['campaign' => $campaignId, 'users' => [...$users, $userId]]);
+        }
     }
 
     /**
@@ -177,6 +207,32 @@ final readonly class SendStore
     }
 
     /**
+     * Record that the queue refused a frozen send's job, so nothing was sent.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  Throwable  $error  The queue's error.
+     */
+    public function notQueued(string $id, Throwable $error): void
+    {
+        $this->setOutcome($id, ['state' => 'not_queued', 'error' => $error::class.': '.$error->getMessage(), 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Record that a send's job failed outside the dispatcher's own failures.
+     *
+     * A send already handed to the service may have gone, so it reads as uncertain; one that
+     * never reached the dispatcher reads as not dispatched.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  Throwable  $error  The job's error.
+     */
+    public function jobFailed(string $id, Throwable $error): void
+    {
+        $state = ($this->outcome($id)['state'] ?? null) === 'frozen' ? 'not_dispatched' : 'uncertain';
+        $this->setOutcome($id, ['state' => $state, 'error' => $error::class.': '.$error->getMessage(), 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
      * Record the service's answer to a send.
      *
      * @param  string  $id  The send's identifier.
@@ -222,6 +278,16 @@ final readonly class SendStore
     private function approvalPath(string $campaignId): string
     {
         return $this->prefix.'/approvals/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * The path of a campaign's contributors file.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function contributorsPath(string $campaignId): string
+    {
+        return $this->prefix.'/contributors/'.self::safe($campaignId).'.json';
     }
 
     /**

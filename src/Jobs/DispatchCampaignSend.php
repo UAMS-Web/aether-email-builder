@@ -10,6 +10,7 @@ use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
@@ -55,6 +56,20 @@ final class DispatchCampaignSend implements ShouldQueue
             $this->dispatchOnce($store, $dispatcher);
         } finally {
             $lock->release();
+        }
+    }
+
+    /**
+     * Record on the send why its job failed, when the failure was not the dispatcher's own.
+     *
+     * @param  Throwable  $exception  Why it failed.
+     */
+    public function failed(Throwable $exception): void
+    {
+        $store = app(SendStore::class);
+        $state = $store->outcome($this->sendId)['state'] ?? null;
+        if ($state === 'frozen' || $state === 'dispatching') {
+            $store->jobFailed($this->sendId, $exception);
         }
     }
 

@@ -135,7 +135,7 @@ A dispatcher hands a checked, compiled campaign to a sending service, after the 
 - **Sendy**: creates and sends the campaign through a Sendy install's API, to Sendy lists ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18));
 - **Laravel mailer**: sends a one-off campaign through the host's configured mailer, to a set of addresses ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)).
 
-No other dispatcher is shipped, and neither is released yet. A campaign is sent with the **Approve campaign** and **Send campaign** actions, each behind its own permission (`approve campaigns`, `send campaigns`); nobody approves a campaign they wrote or last edited, and any change after approval needs approving again. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
+No other dispatcher is shipped, and neither is released yet. A campaign is sent with the **Approve campaign** and **Send campaign** actions, each behind its own permission (`approve campaigns`, `send campaigns`); nobody who has saved a campaign can approve it, and any change to what would be sent needs approving again. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
 
 ## Signup forms and subscriber pages
 

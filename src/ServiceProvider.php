@@ -7,13 +7,19 @@ namespace UAMSWeb\Aether\EmailBuilder;
 use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Statamic\Actions\Action;
+use Statamic\Auth\User;
+use Statamic\Entries\Collection as EntryCollection;
+use Statamic\Entries\Entry;
+use Statamic\Events\EntrySaved;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Permission;
+use Statamic\Facades\User as Users;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
 use Statamic\Tags\Tags;
@@ -190,6 +196,26 @@ class ServiceProvider extends AddonServiceProvider
     }
 
     /**
+     * Record the signed-in user, or the entry's last editor, as a contributor to a saved campaign.
+     *
+     * @param  mixed  $entry  The saved entry.
+     */
+    public static function recordContributor(mixed $entry): void
+    {
+        $collection = $entry instanceof Entry ? $entry->collection() : null;
+        if (! $entry instanceof Entry || ! $collection instanceof EntryCollection || $collection->handle() !== self::campaignCollection()) {
+            return;
+        }
+
+        $user = Users::current();
+        $userId = $user instanceof User ? $user->getAuthIdentifier() : $entry->get('updated_by');
+        $campaignId = $entry->id();
+        if ((is_string($userId) || is_int($userId)) && (string) $userId !== '' && is_string($campaignId)) {
+            app(SendStore::class)->addContributor($campaignId, (string) $userId);
+        }
+    }
+
+    /**
      * Register the add-on's templates and the site's configured ones, and serve their blueprints.
      *
      * Statamic runs this once every provider has booted, so a template a site registered from
@@ -200,6 +226,11 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon(): void
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
+
+        // Remember everyone who saves a campaign, so none of them can review it
+        Event::listen(EntrySaved::class, static function (EntrySaved $event): void {
+            self::recordContributor($event->entry);
+        });
 
         // Offer the test-send, approval and send permissions on the role editor, apart from viewing a campaign
         Permission::extend(static function (): void {

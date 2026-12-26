@@ -7,7 +7,7 @@ The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-build
 A campaign reaches a dispatcher only through these steps, in this order. The gate belongs to the add-on, not to the dispatcher, so a dispatcher added later cannot skip it.
 
 1. **Preflight.** `CampaignPreflight` checks the saved campaign: the generic rules and every rule pack the host has added. Any blocker stops the send, and the person sees each one with its rule and authority, as on the preview page.
-2. **Approval.** Someone other than the campaign's author and its last editor approves it, as it stands. Any later change to its content, lists, sender, send time or tracking voids the approval.
+2. **Approval.** Someone who has never saved the campaign approves it, as it stands, once its sending fields are complete. The approval covers exactly what a send would freeze: the compiled message, the Sendy list IDs, the sender's name and addresses, the send time, the tracking and the title. Any later change to them, in the campaign, the list registry or the config, voids it.
 3. **Freezing.** Sending writes the compiled subject, preheader, HTML and plain-text parts, the lists, the sender, the send time and the tracking to a send record, and uses the approval up, so another send needs another approval. A later edit to the campaign cannot change what was sent.
 4. **Dispatch.** A queued job hands the send record to the chosen dispatcher. It runs once and is never retried: a send the service may have taken is checked in the service, not tried again.
 5. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record. A send whose job died before the answer stays marked as possibly sent.
@@ -64,13 +64,13 @@ Three entry actions on a campaign carry the flow, each behind its own permission
 
 | Action | Permission | What it does |
 | --- | --- | --- |
-| **Approve campaign** | **Approve campaigns** (`approve campaigns`) | Approves the campaign as it stands. Refused to its author and its last editor, and while it has a preflight blocker. |
-| **Reject campaign** | **Approve campaigns** | Rejects it with a reason. |
+| **Approve campaign** | **Approve campaigns** (`approve campaigns`) | Approves the campaign as it stands. Refused to anyone who has saved it, while its sending fields are incomplete, and while it has a preflight blocker. |
+| **Reject campaign** | **Approve campaigns** | Rejects it with a reason. Refused to anyone who has saved it. |
 | **Send campaign** | **Send campaigns** (`send campaigns`) | Freezes it and queues its dispatch. |
 
-The send dialog lists each reason the campaign cannot go yet: no approval or a voided one, a missing or unpublished list, a list of another site, a list with no Sendy list ID, no approved sender, a send time that has passed or cannot be read, and each preflight blocker with its rule and authority. Running it then is refused with the same reasons. Two sends of one campaign at once cannot both use its approval.
+The send dialog lists each reason the campaign cannot go yet: no approval or a voided one, a missing or unpublished list, a list of another site, a list with no Sendy list ID, no approved sender, a send time that has passed or cannot be read, and each preflight blocker with its rule and authority. Running it then is refused with the same reasons. Two sends of one campaign at once cannot both use its approval. The add-on records every user who saves a campaign; none of them can approve or reject it.
 
-Approvals and send records are JSON files on the filesystem disk the `sending.disk` config names (`local` by default), under `aether-email-builder/`. A send record holds the message, the Sendy list IDs, the sender and what became of the send; it holds no recipient address.
+Approvals and send records are JSON files on the filesystem disk the `sending.disk` config names (`local` by default), under `aether-email-builder/`. A send record holds the message, the Sendy list IDs, the sender and what became of the send: `frozen`, `dispatching`, `sent`, `scheduled`, `queued`, `refused`, `uncertain`, `not_queued` (the queue refused the job, nothing was sent, and the approval stands) or `not_dispatched`. It holds no recipient address.
 
 ## The dispatchers the add-on ships
 

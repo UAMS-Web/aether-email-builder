@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Bus\Dispatcher as Bus;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -10,6 +12,7 @@ use Psr\Log\NullLogger;
 use Statamic\Auth\File\User as UserObject;
 use Statamic\Auth\PermissionCache;
 use Statamic\Entries\Entry as EntryObject;
+use Statamic\Events\EntrySaved;
 use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
@@ -30,6 +33,7 @@ use UAMSWeb\Aether\EmailBuilder\Sending\ApprovalStatus;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
  * A campaign is approved by someone who did not write it, as it stands, and sending it freezes
@@ -190,12 +194,69 @@ it('lets someone other than its author approve a campaign as it stands', functio
         ->and(app(SendStore::class)->approval(campaignKey($campaign))?->userId)->toBe('aeb-approver');
 });
 
-it('refuses an approval by the campaign’s author or its last editor', function (string $user): void {
+it('refuses an approval by the campaign’s author, its last editor or anyone who saved it before', function (string $user): void {
     $campaign = sendingCampaign(['updated_by' => 'aeb-editor']);
+    app(SendStore::class)->addContributor(campaignKey($campaign), 'aeb-writer');
 
-    expect(sendRefusal(fn () => sending()->approve($campaign, $user))->reasons)->toBe(['You wrote or last edited this campaign, so someone else must approve it.'])
+    expect(sendRefusal(fn () => sending()->approve($campaign, $user))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.'])
         ->and(sending()->status($campaign))->toBe(ApprovalStatus::Pending);
-})->with(['author' => 'aeb-author', 'last editor' => 'aeb-editor']);
+})->with(['author' => 'aeb-author', 'last editor' => 'aeb-editor', 'earlier saver' => 'aeb-writer']);
+
+it('records each user who saves a campaign, and only for a campaign', function (): void {
+    $campaign = sendingCampaign();
+    test()->actingAs(sendingUser('aeb-writer', []));
+    ServiceProvider::recordContributor($campaign);
+    ServiceProvider::recordContributor($campaign);
+    test()->actingAs(sendingUser('aeb-colleague', []));
+    ServiceProvider::recordContributor($campaign);
+    ServiceProvider::recordContributor(sendingList('aeb-list-y'));
+
+    expect(app(SendStore::class)->contributors(campaignKey($campaign)))->toBe(['aeb-writer', 'aeb-colleague'])
+        ->and(app(SendStore::class)->contributors('aeb-list-y'))->toBe([])
+        ->and(sendRefusal(fn () => sending()->approve($campaign, 'aeb-writer'))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.']);
+});
+
+it('records a campaign saved through the entry repository, by its last editor when nobody is signed in', function (): void {
+    $campaign = sendingCampaign(['updated_by' => 42]);
+    EntrySaved::dispatch($campaign);
+
+    expect(app(SendStore::class)->contributors(campaignKey($campaign)))->toBe(['42'])
+        ->and(sendRefusal(fn () => sending()->approve($campaign, '42'))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.']);
+});
+
+it('refuses a rejection by someone who wrote or edited the campaign', function (): void {
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+
+    expect(sendRefusal(fn () => sending()->reject($campaign, 'aeb-author', 'No.'))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.'])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Approved);
+});
+
+it('voids an approval when what a send would freeze changes outside the campaign', function (Closure $change): void {
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+
+    $change();
+
+    expect(sending()->status($campaign))->toBe(ApprovalStatus::Pending)
+        ->and(sending()->sendRefusals($campaign))->toContain('The campaign changed after it was approved, so it needs approving again.');
+})->with([
+    'the list’s Sendy ID' => [function (): void {
+        $list = Entry::find('aeb-list-news');
+        if ($list instanceof EntryObject) {
+            $list->set('sendy_list_id', 'all-patients');
+        }
+    }],
+    'the sender’s address' => [function (): void {
+        config(['aether-email-builder.sending.senders' => ['news' => ['name' => 'UAMS News', 'email' => 'other@example.org']]]);
+        app()->forgetInstance(Senders::class);
+    }],
+    'the postal address' => [fn () => config(['aether-email-builder.brand.default.postal_address' => "200 Other Street\nSpringfield, AR 72000"])],
+]);
+
+it('refuses an approval while the sending fields are incomplete', function (): void {
+    expect(sendRefusal(fn () => sending()->approve(sendingCampaign(['sender' => null]), 'aeb-approver'))->reasons)->toBe(['Pick an approved sender.']);
+});
 
 it('refuses to approve or send a campaign with a preflight blocker, naming its rule and authority, and clears once it is fixed', function (): void {
     config(['aether-email-builder.brand.default.postal_address' => '']);
@@ -429,7 +490,7 @@ it('tells an author in the approve dialog that someone else must approve, and ru
     $action->items([$campaign]);
 
     test()->actingAs(sendingUser('aeb-author', [ApproveCampaign::PERMISSION]));
-    expect($action->warningText())->toBe('This campaign cannot be approved yet: You wrote or last edited this campaign, so someone else must approve it.');
+    expect($action->warningText())->toBe('This campaign cannot be approved yet: You wrote or edited this campaign, so someone else must review it.');
 
     test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
     expect($action->warningText())->toBe('This approves the campaign as it stands; any later change to its content or sending fields needs approving again.')
@@ -467,4 +528,67 @@ it('refuses a send while another send of the same campaign holds it, and freezes
     Queue::assertNothingPushed();
     sending()->send($campaign, 'aeb-sender');
     Queue::assertPushed(DispatchCampaignSend::class, 1);
+});
+
+it('marks a send not queued and gives the approval back when the queue refuses its job', function (): void {
+    $disk = sendingDisk();
+    app()->instance(SendStore::class, new SendStore($disk));
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $bus = Mockery::mock(Bus::class);
+    $bus->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down.'));
+    app()->instance(Bus::class, $bus);
+
+    expect(fn (): string => sending()->send($campaign, 'aeb-sender'))->toThrow(RuntimeException::class, 'The queue is down.')
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Approved);
+
+    $sends = $disk->files('aether-email-builder/sends');
+    expect($sends)->toHaveCount(1)
+        ->and(app(SendStore::class)->outcome(basename($sends[0], '.json')))->toMatchArray(['state' => 'not_queued', 'error' => 'RuntimeException: The queue is down.']);
+});
+
+it('records why a send’s job failed: not dispatched before the dispatcher, uncertain after', function (string $state, string $expected): void {
+    Queue::fake();
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    if ($state === 'dispatching') {
+        app(SendStore::class)->dispatching($id);
+    }
+
+    new DispatchCampaignSend($id)->failed(new RuntimeException('The worker died.'));
+
+    expect(app(SendStore::class)->outcome($id))->toMatchArray(['state' => $expected, 'error' => 'RuntimeException: The worker died.']);
+})->with(['before dispatching' => ['frozen', 'not_dispatched'], 'while dispatching' => ['dispatching', 'uncertain']]);
+
+it('leaves a send that already has an answer alone when its job fails afterward', function (): void {
+    $dispatcher = new LogDispatcher(new NullLogger);
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
+
+    new DispatchCampaignSend($id)->failed(new RuntimeException('Late.'));
+
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('sent');
+});
+
+it('runs a send’s job once, and not while another run holds the send', function (): void {
+    Queue::fake();
+    $dispatcher = new LogDispatcher(new NullLogger);
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    $held = Cache::lock('aether-email-builder:send:'.$id, 600);
+    expect($held->get())->toBeTrue();
+
+    try {
+        new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
+    } finally {
+        $held->release();
+    }
+
+    expect($dispatcher->dispatched())->toBe([])
+        ->and(app(SendStore::class)->outcome($id))->toBe(['state' => 'frozen'])
+        ->and(array_map(fn (ReflectionAttribute $attribute): array => $attribute->getArguments(), new ReflectionClass(DispatchCampaignSend::class)->getAttributes(Tries::class)))->toBe([[1]]);
 });

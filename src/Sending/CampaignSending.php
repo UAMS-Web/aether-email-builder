@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use Statamic\Entries\Entry;
 use Statamic\Facades\Site;
 use Statamic\Sites\Site as SiteObject;
+use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
@@ -76,12 +77,7 @@ final readonly class CampaignSending
      */
     public function approvalRefusals(Entry $campaign, string $userId): array
     {
-        $reasons = [];
-        if (in_array($userId, self::authors($campaign), true)) {
-            $reasons[] = __('You wrote or last edited this campaign, so someone else must approve it.');
-        }
-
-        return [...$reasons, ...$this->blockers($campaign)];
+        return [...$this->contributorRefusals($campaign, $userId), ...$this->incomplete($campaign), ...$this->blockers($campaign)];
     }
 
     /**
@@ -90,7 +86,7 @@ final readonly class CampaignSending
      * @param  Entry  $campaign  The campaign.
      * @param  string  $userId  The approver's identifier.
      *
-     * @throws SendRefused When the approver wrote or last edited it, or it has a preflight blocker.
+     * @throws SendRefused When the approver wrote or edited it, its sending fields are incomplete, or it has a preflight blocker.
      */
     public function approve(Entry $campaign, string $userId): void
     {
@@ -110,9 +106,15 @@ final readonly class CampaignSending
      * @param  string  $reason  Why.
      *
      * @throws InvalidArgumentException When the reason is blank.
+     * @throws SendRefused When the reviewer wrote or edited it.
      */
     public function reject(Entry $campaign, string $userId, string $reason): void
     {
+        $refusals = $this->contributorRefusals($campaign, $userId);
+        if ($refusals !== []) {
+            throw new SendRefused(__('The campaign was not rejected.'), $refusals);
+        }
+
         $reason = trim($reason);
         if ($reason === '') {
             throw new InvalidArgumentException(__('Say why the campaign is rejected.'));
@@ -201,52 +203,122 @@ final readonly class CampaignSending
             throw new SendRefused(__('The campaign was not sent.'), $refusals === [] ? [__('The campaign is not approved.')] : $refusals);
         }
 
-        // Freeze the message as approved, then use the approval up before queueing, so a second
-        // click cannot send it twice
+        // Compile the record once and check that it is what was approved, so what is frozen is
+        // exactly what the approval covers, even if something the compiler reads moved meanwhile
         $record = $this->record($campaign, strtolower((string) Str::ulid()));
+        if (! $approval->approves(self::recordHash($record))) {
+            throw new SendRefused(__('The campaign was not sent.'), [__('The campaign changed after it was approved, so it needs approving again.')]);
+        }
+
+        // Freeze it, then use the approval up before queueing, so a second click cannot send it twice
         $this->store->freeze($record, self::id($campaign), self::site($campaign), $userId, $approval->userId);
         $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Sent, $approval->userId, $approval->at, $record->id, $approval->fingerprint));
-        dispatch(new DispatchCampaignSend($record->id));
+
+        // A queue that refuses the job leaves nothing sent: mark the frozen send so, and give the approval back
+        try {
+            dispatch(new DispatchCampaignSend($record->id));
+        } catch (Throwable $throwable) {
+            $this->store->notQueued($record->id, $throwable);
+            $this->store->decide(self::id($campaign), $approval);
+
+            throw $throwable;
+        }
 
         return $record->id;
     }
 
     /**
-     * The fingerprint of what an approval covers: the compiled message and the sending fields.
+     * The fingerprint of what an approval covers: exactly what a send would freeze now.
+     *
+     * That is the compiled message, the Sendy list IDs, the resolved sender, the send time, the
+     * tracking, the title and the shared merge values, so a change to any of them, in the campaign,
+     * the list registry or the config, voids the approval. A campaign that cannot make a send
+     * record yet has a fingerprint no send record can match.
      *
      * @param  Entry  $campaign  The campaign.
      */
     public function fingerprint(Entry $campaign): string
     {
-        try {
-            $message = $this->compiler->compile($campaign);
-            $content = [$message->subject, $message->preheader, $message->html->html, $message->text];
-        } catch (InvalidArgumentException $invalidArgumentException) {
-            $content = ['uncompilable', $invalidArgumentException->getMessage()];
+        if ($this->incomplete($campaign) === []) {
+            try {
+                return self::recordHash($this->record($campaign, 'fingerprint'));
+            } catch (InvalidArgumentException) {
+                // Fall through: it does not compile, which preflight reports
+            }
         }
 
-        try {
-            $sendAt = self::sendAt($campaign)?->format(DATE_ATOM);
-        } catch (InvalidArgumentException) {
-            $sendAt = 'unreadable';
-        }
+        return hash('sha256', 'incomplete:'.self::id($campaign));
+    }
 
+    /**
+     * The fingerprint of a send record: everything in it but its identifier.
+     *
+     * @param  SendRecord  $record  The record.
+     */
+    private static function recordHash(SendRecord $record): string
+    {
         return hash('sha256', json_encode([
-            $content,
-            CampaignLists::namedBy($campaign),
-            $campaign->value('sender'),
-            $sendAt,
-            self::tracking($campaign)->value,
+            $record->title,
+            [$record->message->subject, $record->message->preheader, $record->message->html->html, $record->message->text],
+            $record->listIds,
+            [$record->sender->name, $record->sender->email, $record->sender->replyTo],
+            $record->sendAt?->format(DATE_ATOM),
+            $record->tracking->value,
+            $record->sharedValues,
         ], JSON_THROW_ON_ERROR));
     }
 
     /**
-     * Each reason the campaign's sending fields cannot make a send record.
+     * The refusal of a user who wrote or edited the campaign, or none.
+     *
+     * Everyone who has ever saved the campaign is counted, not only its last editor, so a writer
+     * cannot become eligible by letting someone else save after them.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @param  string  $userId  The user's identifier.
+     * @return list<string>
+     */
+    private function contributorRefusals(Entry $campaign, string $userId): array
+    {
+        $contributors = [...self::authors($campaign), ...$this->store->contributors(self::id($campaign))];
+
+        return in_array($userId, $contributors, true) ? [__('You wrote or edited this campaign, so someone else must review it.')] : [];
+    }
+
+    /**
+     * Each reason the campaign's sending fields cannot make a send record, apart from the time.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @return list<string>
+     */
+    /**
+     * Each reason the campaign's sending fields cannot make a send record now.
      *
      * @param  Entry  $campaign  The campaign.
      * @return list<string>
      */
     private function recordRefusals(Entry $campaign): array
+    {
+        $reasons = $this->incomplete($campaign);
+        try {
+            $sendAt = self::sendAt($campaign);
+            if ($sendAt instanceof DateTimeImmutable && $sendAt <= new DateTimeImmutable) {
+                $reasons[] = __('The send time has passed; pick a later one, or clear it to send now.');
+            }
+        } catch (InvalidArgumentException) {
+            // incomplete() has reported it
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * Each reason the campaign's sending fields cannot make a send record, apart from a passed send time.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @return list<string>
+     */
+    private function incomplete(Entry $campaign): array
     {
         $reasons = [];
         $ids = CampaignLists::namedBy($campaign);
@@ -271,10 +343,7 @@ final readonly class CampaignSending
         }
 
         try {
-            $sendAt = self::sendAt($campaign);
-            if ($sendAt instanceof DateTimeImmutable && $sendAt <= new DateTimeImmutable) {
-                $reasons[] = __('The send time has passed; pick a later one, or clear it to send now.');
-            }
+            self::sendAt($campaign);
         } catch (InvalidArgumentException) {
             $reasons[] = __('The send time cannot be read; pick it again, or clear it to send now.');
         }
