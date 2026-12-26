@@ -20,7 +20,7 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 app(MergeTagRegistry::class)->register(new MergeTag('department', "The recipient's department.", 'Cardiology', 'your department'));
 ```
 
-The placeholders are the add-on's own, so neither the sending service nor Antlers reads them. Two links are the sending service's instead and pass through the compiler untouched: the footer's unsubscribe link, whose address is `unsubscribe_placeholder` (`[unsubscribe]`, Sendy's), and a view-in-browser link, for which the add-on writes no placeholder; Sendy's `[webversion]`, written in a campaign's text, reaches Sendy as written.
+The placeholders are the add-on's own, so neither the sending service nor Antlers reads them. Two links are the sending service's instead and pass through the compiler untouched: the footer's unsubscribe link, whose address is `unsubscribe_placeholder` (`[unsubscribe]`, Sendy's), and Sendy's view-in-browser link, `[webversion]`, which written in a campaign's text reaches Sendy as written. The add-on's own view-in-browser link, above the header, goes to the campaign's [archive page](https://github.com/UAMS-Web/aether-email-builder#archive) instead, and is no placeholder. The archive page shows each tag's value shared by everyone, or its fallback.
 
 ## Reference
 

@@ -12,7 +12,7 @@ This is the companion #17 asks for. It describes what a campaign holds, what com
 
 ## Compiler contract
 
-`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader (a localization inherits these from its origin), and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state.
+`CampaignCompiler::compile(Entry $entry): CompiledCampaign` reads the entry's template from its blueprint, its content, subject and preheader (a localization inherits these from its origin), and its site. `compileBlocks()` is the same without the entry: given the template, blocks, brand values, subject, preheader and language, it always returns the same parts. It reads no request state, except that a site whose URL is relative takes its address from the request (see [Web version and archive](#web-version-and-archive)).
 
 The result carries:
 
@@ -38,10 +38,11 @@ The header and footer come from the `BrandValues` the bound `BrandResolver` retu
 
 | Place | What it shows |
 | --- | --- |
+| Above the header | A **View this email in your browser** link to the campaign's archive page, unless the archive is off. |
 | Header | The site's logo lockup when it has one, the site's name, and the parent entity's lockup or name for a site that is part of one. |
 | Footer | The notices the template's profile calls for, the site's name and postal address, and an unsubscribe link whose address is the `unsubscribe_placeholder`. |
 
-The text part carries the same: the site and parent names first, and the notices, name, address and unsubscribe placeholder last.
+The text part carries the same: the web version line, then the site and parent names, and the notices, name, address and unsubscribe placeholder last.
 
 A site with no postal address compiles with the address left out. Sending such a campaign is what the preflight gate blocks, naming where the address is kept (`BrandValues::$postalAddressSource`).
 
@@ -56,6 +57,17 @@ A site with no postal address compiles with the address left out. Sending such a
 | Image | Its alternative text in brackets; nothing for a decorative image. |
 | Divider | A line of ten hyphens. |
 | Spacer | Nothing. |
+
+## Web version and archive
+
+Each sent campaign has a public page. Its address is the sending site's address, then `archive.path` (`email-archive`), then the campaign's entry identifier, so it is known before the send: compiling writes the **View this email in your browser** link above the header and at the top of the text part, and an approval covers it. `archive.enabled` set to `false` writes no link and serves no page. A site whose URL is relative takes its host from the request that compiled the email, so give a sending site an absolute URL.
+
+- **When there is a page.** Once a send of the campaign has gone out: `sent` or `queued`, or `scheduled` and past its send time. An unsent or approved campaign, a refused or uncertain send, and a deleted campaign have none. Where a campaign was sent more than once, the newest send that has gone out is shown. A one-off send has a page as a list send does.
+- **What it shows.** The frozen HTML of that send, never a new compile, so editing the campaign, its brand values or a list afterward changes nothing. The preheader, the web version line and the unsubscribe line are left out, and a merge tag shows the value everyone was sent, or its fallback. The email's `<head>` styles are not carried into the page; its inline styles are.
+- **Address.** The page answers only at its own site's host and path, and is not found anywhere else.
+- **Shell and metadata.** `archive.layout` names the view the page is shown inside, a host's own Antlers layout, which prints `{{ template_content }}` and, in its head, `{{ archive_head }}`: the canonical link, the description and the OpenGraph tags. `title`, `description` and `canonical_url` are passed to it too. With no layout named, the add-on's plain one is used. Nothing asks a search engine not to index the page.
+
+A preview or a test send carries the same link, which is not found until the campaign is sent.
 
 ## Preflight
 

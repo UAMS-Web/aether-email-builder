@@ -92,13 +92,15 @@ class ServiceProvider extends AddonServiceProvider
     /**
      * The add-on's routes: in the Control Panel, a campaign's preview page, the email it frames, and its parts as
      * downloads; under Statamic's action prefix, the public signup form's submission, its confirmation, the
-     * preference center and the unsubscribe landings.
+     * preference center and the unsubscribe landings; at
+     * each site's address, a sent campaign's archive page.
      *
      * @var array<string, string>
      */
     protected $routes = [
         'cp' => __DIR__.'/../routes/cp.php',
         'actions' => __DIR__.'/../routes/actions.php',
+        'web' => __DIR__.'/../routes/web.php',
     ];
 
     /**

@@ -100,6 +100,17 @@ return [
         'utm_medium' => 'email',
     ],
 
+    // The public archive: a page for each sent campaign, one-off sends to pasted addresses
+    // included, at `<site address>/<path>/<campaign id>`, which the email links to as
+    // "View this email in your browser". `layout` is the view the page is shown inside, such as your site's
+    // `layout`; print `{{ archive_head }}` in its head for the canonical and OpenGraph tags.
+    // Null uses the add-on's own plain layout. Set `enabled` to false to publish nothing.
+    'archive' => [
+        'enabled' => true,
+        'path' => 'email-archive',
+        'layout' => null,
+    ],
+
     // The limits the add-on's generic preflight rules warn at, each a positive whole number:
     // `subject_max_length` and `preheader_max_length` in characters; `words_per_image`, the
     // fewest words of text each image should have beside it; and `image_max_bytes` and

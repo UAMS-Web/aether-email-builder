@@ -26,11 +26,13 @@ final class PlainText
      * @param  list<array<string, mixed>>  $blocks  The blocks, as {@see EmailCompiler::rows()} takes them.
      * @param  BrandValues  $brand  The sending site's brand values.
      * @param  string  $unsubscribe  The unsubscribe link placeholder the sending service fills in.
+     * @param  string|null  $webVersion  The address of the email's archive page, or null for none.
      */
-    public static function of(array $blocks, BrandValues $brand, string $unsubscribe): string
+    public static function of(array $blocks, BrandValues $brand, string $unsubscribe, ?string $webVersion = null): string
     {
         // The header: the site, and its parent entity
-        $parts = [$brand->parentName === null ? $brand->siteName : $brand->siteName."\n".$brand->parentName];
+        $parts = $webVersion === null ? [] : ['View this email in your browser: '.$webVersion];
+        $parts[] = $brand->parentName === null ? $brand->siteName : $brand->siteName."\n".$brand->parentName;
 
         // Each block, in order
         $body = self::body($blocks);

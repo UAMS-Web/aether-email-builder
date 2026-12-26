@@ -122,6 +122,23 @@ final class EmailCompiler
     }
 
     /**
+     * The row above the header that links to the email's archive page.
+     *
+     * @param  string  $url  The page's address.
+     * @param  EmailPalette  $palette  The colors to use.
+     * @return string The row.
+     *
+     * @throws InvalidArgumentException When the address is not an absolute web address.
+     */
+    public function webVersion(string $url, EmailPalette $palette): string
+    {
+        return self::render('aether-email-builder::email.webversion', [
+            'url' => e(self::url($url, ['http', 'https'])),
+            'palette' => $palette->light,
+        ]);
+    }
+
+    /**
      * The header row: the sending site's logo lockup and name, and its parent entity's lockup.
      *
      * @param  BrandValues  $brand  The sending site's brand values.

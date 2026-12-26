@@ -257,3 +257,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** A per-site opt-out list in Sendy, subscribed then unsubscribed: it needs a list per site set up in Sendy and the registry, and briefly subscribes a person who never agreed to it, which can start the welcome and follow-up emails Sendy sends to new subscribers. Leaving it as built: the opt-out silently fails for non-members.
 
 **Residual.** The hash of a known address can be recomputed, so the record shows whether a given address opted out to anyone who can read the send disk. The record is kept for good, since it has to outlive every send.
+
+## 2026-12-25: A sent campaign's archive page is its frozen email, at an address made before the send (#20)
+
+**Decision.** The archive address is the sending site's address, `archive.path` and the campaign's entry identifier. It is compiled into the email as the view-in-browser link, so the approval covers it. The page shows the newest send of the campaign that has gone out, from that send's frozen HTML with the preheader, the web version line and the unsubscribe line removed and shared merge values filled. One-off sends have pages as list sends do, as decided on #21. A host puts the page in its own shell with `archive.layout`.
+
+**Why.** The link must be in the email before there is a send record, so the address cannot depend on one. Reading the frozen HTML rather than compiling again is what keeps the page equal to what was sent. The unsubscribe link is one recipient's and does not belong on a public page.
+
+**Rejected.** An address per send, which needs the send's identifier inside the message it freezes, and so a compile after approval. Saving the page as a file at dispatch, which would need rebuilding when the host's shell changes. Compiling the entry again on each view, which would show later edits. Using Sendy's `[webversion]`, which is hosted by Sendy outside the site and does not exist for a one-off.
+
+**Residual.** A campaign sent twice has one address, showing the newest send. The email's head styles (the narrow-screen and dark-mode rules) are not carried into the page. Deleting the campaign entry takes the page down; retention is UAMS-Web/uams-operations#361. A send left uncertain gets no page even where the service did send it.

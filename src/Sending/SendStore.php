@@ -10,10 +10,12 @@ use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
+use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedSend;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchState;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
@@ -340,6 +342,40 @@ final readonly class SendStore
     public function dispatched(string $id, DispatchResult $result): void
     {
         $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'rejected' => $result->rejected, 'suppressed' => $result->suppressed, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+        $this->list($id);
+    }
+
+    /**
+     * The newest send of a campaign that has gone out, or null when none has.
+     *
+     * A scheduled send has not gone out before its time. A one-off send is read as any other;
+     * what is returned holds none of its addresses.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     *
+     * @throws RuntimeException When a stored file cannot be read.
+     */
+    public function archived(string $campaignId): ?ArchivedSend
+    {
+        $sends = $this->read($this->archivePath($campaignId))['sends'] ?? [];
+        foreach (array_reverse(is_array($sends) ? $sends : []) as $id) {
+            $data = is_string($id) ? $this->read($this->sendPath($id)) : null;
+            if ($data === null || ! self::isOut($data)) {
+                continue;
+            }
+
+            $shared = is_array($data['shared_values'] ?? null) ? array_filter($data['shared_values'], is_string(...)) : [];
+
+            return new ArchivedSend(
+                self::string($data, 'site'),
+                self::string($data, 'subject'),
+                self::string($data, 'preheader'),
+                self::string($data, 'html'),
+                array_filter($shared, is_string(...), ARRAY_FILTER_USE_KEY),
+            );
+        }
+
+        return null;
     }
 
     /**
@@ -351,6 +387,51 @@ final readonly class SendStore
     public function failed(string $id, DispatchFailed $failure): void
     {
         $this->setOutcome($id, ['state' => $failure->uncertain ? 'uncertain' : 'refused', 'service' => $failure->service, 'answer' => $failure->answer, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * List a send under its campaign, for the archive.
+     *
+     * @param  string  $id  The send's identifier.
+     */
+    private function list(string $id): void
+    {
+        $campaignId = $this->read($this->sendPath($id))['campaign'] ?? null;
+        if (! is_string($campaignId)) {
+            return;
+        }
+
+        $path = $this->archivePath($campaignId);
+        $sends = $this->read($path)['sends'] ?? [];
+        $this->write($path, ['campaign' => $campaignId, 'sends' => [...(is_array($sends) ? array_values($sends) : []), $id]]);
+    }
+
+    /**
+     * Whether a listed send has gone out: taken by the service, and past its time when it was scheduled.
+     *
+     * @param  array<string, mixed>  $data  The stored send.
+     */
+    private static function isOut(array $data): bool
+    {
+        $outcome = is_array($data['outcome'] ?? null) ? $data['outcome'] : [];
+        $state = DispatchState::tryFrom(is_string($outcome['state'] ?? null) ? $outcome['state'] : '');
+        if ($state !== DispatchState::Scheduled) {
+            return $state instanceof DispatchState;
+        }
+
+        $sendAt = $data['send_at'] ?? null;
+
+        return is_string($sendAt) && new DateTimeImmutable($sendAt) <= now();
+    }
+
+    /**
+     * The path of a campaign's listed sends.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function archivePath(string $campaignId): string
+    {
+        return $this->prefix.'/archive/'.self::safe($campaignId).'.json';
     }
 
     /**
