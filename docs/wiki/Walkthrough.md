@@ -2,9 +2,9 @@ By the end of this page you will have a campaign built from email blocks, compil
 
 It assumes the add-on is installed (see [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation)) in a Statamic 6.43.2 or later site where you can sign in to the Control Panel as a super user.
 
-## 1. Create the campaigns collection
+## 1. Find the campaigns collection
 
-In the Control Panel, go to **Collections** and create a collection with the handle `campaigns`, or add a file at `content/collections/campaigns.yaml` holding `title: Campaigns`.
+The add-on ships a **Campaigns** collection (handle `campaigns`), so it is already under **Collections** in the Control Panel; there is nothing to create. If your site already has a collection with that handle, the add-on uses yours instead.
 
 The collection needs no blueprint of its own: the add-on supplies one blueprint per email template, starting with **Newsletter**. A different handle works too if you set `campaign_collection` in the config.
 

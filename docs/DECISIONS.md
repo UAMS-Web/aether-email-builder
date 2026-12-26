@@ -287,3 +287,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Listing every dispatched send and checking only the current config. Showing the send handed over last.
 
 **Residual.** A schedule cancelled inside the sending service still publishes at its time, since the add-on is not told.
+
+## 2026-12-26: The add-on ships the campaign collection, and a site's own collection of that handle wins (#93)
+
+**Decision.** The add-on wraps the site's collection repository so that the campaign collection (`campaign_collection`) exists, titled from its handle, in every site and with no route, whenever the site has none of that handle. Every read asks the site's repository first, and everything else, saving included, goes to it unchanged, so saving the shipped collection's settings writes the site's own file, which then wins.
+
+**Why.** A site that requires the add-on can author and preview a campaign with no setup, and the add-on writes nothing into the site to get there. It wraps whatever repository is bound rather than replacing Statamic's, so a site that binds its own is wrapped the same way; that has not been tried with a database driver.
+
+**Rejected.** The host registering the collection through a provider, ruled out on #93. Writing `content/collections/<handle>.yaml` when the add-on boots, which changes the site's content on every install and is the fallback the ruling kept only for an add-on that cannot ship one.
+
+**Residual.** The list collection (`list_collection`) is still created by the site. The shipped collection has no route, so live preview stays off until the site gives it one. Saving its settings the first time writes the site's file without Statamic's collection-created events, since the collection already exists. The Control Panel cannot create a collection of that handle; the site replaces the shipped one by saving its settings or adding the file. Deleting it deletes its entries, and the shipped collection then returns, empty.
