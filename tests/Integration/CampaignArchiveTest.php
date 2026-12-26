@@ -171,7 +171,7 @@ it('serves a sent campaign’s page from the frozen email, with its canonical an
         ->not->toContain('Edited')
         ->not->toContain('%%merge')
         ->not->toContain('[unsubscribe]')
-        ->not->toContain('%5Bunsubscribe%5D')
+        ->not->toContain(rawurlencode('[unsubscribe]'))
         ->not->toContain('Unsubscribe')
         ->not->toContain('View this email in your browser')
         ->not->toContain('aeb-preheader')
