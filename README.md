@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, and mails it as a test to a few addresses; it sends nothing to a list yet. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, mails it as a test to a few addresses, and, once someone other than its author approves it, sends it to Sendy lists. The rest of the sending rules are still to come. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -135,7 +135,7 @@ A dispatcher hands a checked, compiled campaign to a sending service, after the 
 - **Sendy**: creates and sends the campaign through a Sendy install's API, to Sendy lists ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18));
 - **Laravel mailer**: sends a one-off campaign through the host's configured mailer, to a set of addresses ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)).
 
-No other dispatcher is shipped. Neither is released yet, so the add-on sends nothing today. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
+No other dispatcher is shipped, and neither is released yet. A campaign is sent with the **Approve campaign** and **Send campaign** actions, each behind its own permission (`approve campaigns`, `send campaigns`); nobody who has saved a campaign can approve it, and any change to what would be sent needs approving again. The contract a dispatcher keeps, so a host can add another service without changing the add-on, is on the wiki's [Dispatchers](https://github.com/UAMS-Web/aether-email-builder/wiki/Dispatchers) page.
 
 ## Signup forms and subscriber pages
 

@@ -1,16 +1,16 @@
 A dispatcher hands a checked, compiled campaign to a sending service. This page is the contract every dispatcher keeps, so a host or a later release can add a service without changing the add-on, and the order in which the add-on's gate runs before any dispatcher is called.
 
-The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy dispatcher and a log dispatcher exist; the approval step and the send action that call them are still to come, so nothing sends yet, and a campaign leaves the add-on only through its preview.
+The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy dispatcher, a log dispatcher, the approval step and the send action exist; the rest of [#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)'s preflight rules are still to come.
 
 ## The flow
 
 A campaign reaches a dispatcher only through these steps, in this order. The gate belongs to the add-on, not to the dispatcher, so a dispatcher added later cannot skip it.
 
 1. **Preflight.** `CampaignPreflight` checks the saved campaign: the generic rules and every rule pack the host has added. Any blocker stops the send, and the person sees each one with its rule and authority, as on the preview page.
-2. **Approval.** Someone other than the campaign's author approves it ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)).
-3. **Freezing.** The compiled subject, preheader, HTML and plain-text parts are written to a send record. A later edit to the campaign cannot change what was sent.
-4. **Dispatch.** The chosen dispatcher receives the send record and hands it to its service.
-5. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record.
+2. **Approval.** Someone who has never saved the campaign approves it, as it stands, once its sending fields are complete. The approval covers exactly what a send would freeze: the compiled message, the Sendy list IDs, the sender's name and addresses, the send time, the tracking and the title. Any later change to them, in the campaign, the list registry or the config, voids it.
+3. **Freezing.** Sending writes the compiled subject, preheader, HTML and plain-text parts, the lists, the sender, the send time and the tracking to a send record, and uses the approval up, so another send needs another approval. A later edit to the campaign cannot change what was sent.
+4. **Dispatch.** A queued job hands the send record to the chosen dispatcher. It runs once and is never retried: a send the service may have taken is checked in the service, not tried again.
+5. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record. A send whose job died before the answer stays marked as possibly sent.
 
 ## What a dispatcher receives
 
@@ -57,6 +57,20 @@ It says which of two cases happened, because the person's next step differs:
 **Senders.** The `sending.senders` config lists the approved senders by handle, each a from name, a from address and a reply-to address. A campaign picks one; no free-form from address is offered.
 
 **A campaign's Sending tab.** Its lists, picked from the registry; its sender; a send time, or none to send once approved; and its open and click tracking, aggregate-only by default, where per-recipient tracking needs a written reason.
+
+## Approving and sending
+
+Three entry actions on a campaign carry the flow, each behind its own permission in the role editor's Email Builder group (a super user has all three):
+
+| Action | Permission | What it does |
+| --- | --- | --- |
+| **Approve campaign** | **Approve campaigns** (`approve campaigns`) | Approves the campaign as it stands. Refused to anyone who has saved it, while its sending fields are incomplete, and while it has a preflight blocker. |
+| **Reject campaign** | **Approve campaigns** | Rejects it with a reason. Refused to anyone who has saved it. |
+| **Send campaign** | **Send campaigns** (`send campaigns`) | Freezes it and queues its dispatch. |
+
+The send dialog lists each reason the campaign cannot go yet: no approval or a voided one, a missing or unpublished list, a list of another site, a list with no Sendy list ID, no approved sender, a send time that has passed or cannot be read, and each preflight blocker with its rule and authority. Running it then is refused with the same reasons. Two sends of one campaign at once cannot both use its approval. The add-on records every user who saves a campaign; none of them can approve or reject it.
+
+Approvals and send records are JSON files on the filesystem disk the `sending.disk` config names (`local` by default), under `aether-email-builder/`. A send record holds the message, the Sendy list IDs, the sender and what became of the send: `frozen`, `dispatching`, `sent`, `scheduled`, `queued`, `refused`, `uncertain`, `not_queued` (the queue refused the job, nothing was sent, and the approval stands) or `not_dispatched`. It holds no recipient address.
 
 ## The dispatchers the add-on ships
 
