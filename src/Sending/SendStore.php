@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Sending;
 
 use DateTimeImmutable;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
@@ -13,6 +14,7 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
@@ -21,8 +23,11 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
  * Keeps each campaign's approval and each frozen send as JSON files on a filesystem disk.
  *
  * A send file holds the compiled message, the list identifiers, the sender, the schedule, the
- * tracking and what became of it. It holds no recipient address, and nothing rewrites its
- * message once frozen: a later edit to the campaign changes only the campaign.
+ * tracking and what became of it, and nothing rewrites its message once frozen: a later edit to
+ * the campaign changes only the campaign. A list send's file holds no recipient address. A
+ * one-off send's pasted addresses are kept, apart from the campaign, until its send is dispatched,
+ * and then only their count and hash remain. A one-off recipient's opt-out from a site is a file
+ * named by the hash of the address, which holds no address.
  */
 final readonly class SendStore
 {
@@ -108,6 +113,37 @@ final readonly class SendStore
     }
 
     /**
+     * The addresses pasted for a campaign's next one-off send, or none.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @return list<Recipient>
+     *
+     * @throws RuntimeException When the stored addresses cannot be read.
+     */
+    public function recipients(string $campaignId): array
+    {
+        return self::recipientsIn($this->read($this->recipientsPath($campaignId))['recipients'] ?? null);
+    }
+
+    /**
+     * Keep the addresses for a campaign's next one-off send, replacing any before; none removes them.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @param  list<Recipient>  $recipients  The recipients.
+     */
+    public function setRecipients(string $campaignId, array $recipients): void
+    {
+        $path = $this->recipientsPath($campaignId);
+        if ($recipients === []) {
+            $this->disk->delete($path);
+
+            return;
+        }
+
+        $this->write($path, ['campaign' => $campaignId, 'recipients' => self::recipientRows($recipients)]);
+    }
+
+    /**
      * Freeze a send: write its record, which nothing rewrites afterward but its outcome.
      *
      * @param  SendRecord  $record  The send.
@@ -139,6 +175,7 @@ final readonly class SendStore
             'send_at' => $record->sendAt?->format(DATE_ATOM),
             'tracking' => $record->tracking->value,
             'shared_values' => $record->sharedValues,
+            'recipients' => self::recipientRows($record->recipients),
             'sent_by' => $sentBy,
             'approved_by' => $approvedBy,
             'frozen_at' => (new DateTimeImmutable)->format(DATE_ATOM),
@@ -147,7 +184,9 @@ final readonly class SendStore
     }
 
     /**
-     * A frozen send, as the dispatcher receives it, or null when there is none.
+     * A frozen send, as the dispatcher receives it, or null when there is none to dispatch.
+     *
+     * A one-off send whose addresses are purged can no longer be dispatched, so it is none.
      *
      * @param  string  $id  The send's identifier.
      *
@@ -156,7 +195,7 @@ final readonly class SendStore
     public function record(string $id): ?SendRecord
     {
         $data = $this->read($this->sendPath($id));
-        if ($data === null) {
+        if ($data === null || (is_array($data['recipients'] ?? null) && ! array_is_list($data['recipients']))) {
             return null;
         }
 
@@ -174,7 +213,67 @@ final readonly class SendStore
             is_string($sendAt) ? new DateTimeImmutable($sendAt) : null,
             Tracking::from(self::string($data, 'tracking')),
             array_filter($shared, is_string(...), ARRAY_FILTER_USE_KEY),
+            self::recipientsIn($data['recipients'] ?? null),
+            is_string($data['site'] ?? null) ? $data['site'] : '',
         );
+    }
+
+    /**
+     * Record that an address asked a site's one-off sends to stop, by its hash alone.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When it cannot be recorded.
+     */
+    public function optOut(string $site, string $email): void
+    {
+        $this->write($this->optOutPath($site, $email), ['at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Whether an address has asked a site's one-off sends to stop.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When the site's handle cannot be a folder name.
+     */
+    public function optedOut(string $site, string $email): bool
+    {
+        return $this->disk->exists($this->optOutPath($site, $email));
+    }
+
+    /**
+     * Reduce a frozen send's addresses to their count and hash, and drop the campaign's pasted
+     * addresses when they are the ones that were frozen.
+     *
+     * A list send, or one already purged, is left as it is.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  bool  $keepPasted  Whether to keep the campaign's pasted addresses, for a send that never left.
+     *
+     * @throws RuntimeException When there is no such send.
+     */
+    public function purgeRecipients(string $id, bool $keepPasted = false): void
+    {
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        $recipients = $data['recipients'] ?? null;
+        if (! is_array($recipients) || ! array_is_list($recipients) || $recipients === []) {
+            return;
+        }
+
+        $frozen = self::recipientsIn($recipients);
+        $hash = Recipient::hash($frozen);
+        $data['recipients'] = ['count' => count($frozen), 'hash' => $hash];
+        $this->write($path, $data);
+
+        // A paste made after this send was frozen is for the next one, so only the same addresses go
+        $campaignId = $data['campaign'] ?? null;
+        if (! $keepPasted && is_string($campaignId) && $this->recipients($campaignId) !== [] && Recipient::hash($this->recipients($campaignId)) === $hash) {
+            $this->disk->delete($this->recipientsPath($campaignId));
+        }
     }
 
     /**
@@ -240,7 +339,7 @@ final readonly class SendStore
      */
     public function dispatched(string $id, DispatchResult $result): void
     {
-        $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'rejected' => $result->rejected, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+        $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'rejected' => $result->rejected, 'suppressed' => $result->suppressed, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
     }
 
     /**
@@ -288,6 +387,70 @@ final readonly class SendStore
     private function contributorsPath(string $campaignId): string
     {
         return $this->prefix.'/contributors/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * Where an address's opt-out from a site is recorded: a file named by its hash, so no address is stored.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When the site's handle cannot be a folder name.
+     */
+    private function optOutPath(string $site, string $email): string
+    {
+        return $this->prefix.'/opt-outs/'.self::safe($site).'/'.hash('sha256', strtolower(trim($email))).'.json';
+    }
+
+    /**
+     * The path of a campaign's pasted addresses.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function recipientsPath(string $campaignId): string
+    {
+        return $this->prefix.'/recipients/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * Recipients as stored rows.
+     *
+     * @param  list<Recipient>  $recipients  The recipients.
+     * @return list<array{email: string, name: string}>
+     */
+    private static function recipientRows(array $recipients): array
+    {
+        return array_map(static fn (Recipient $recipient): array => ['email' => $recipient->email, 'name' => $recipient->name], $recipients);
+    }
+
+    /**
+     * Stored rows as recipients; anything but a list of rows is none.
+     *
+     * @param  mixed  $rows  The stored value.
+     * @return list<Recipient>
+     *
+     * @throws RuntimeException When a row is not a recipient.
+     */
+    private static function recipientsIn(mixed $rows): array
+    {
+        if (! is_array($rows) || ! array_is_list($rows)) {
+            return [];
+        }
+
+        $recipients = [];
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                throw new RuntimeException('A stored recipient is not an address and name.');
+            }
+
+            try {
+                $recipients[] = new Recipient(self::string($row, 'email'), self::string($row, 'name'));
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                throw new RuntimeException('A stored recipient is not a valid address.', previous: $invalidArgumentException);
+            }
+        }
+
+        return $recipients;
     }
 
     /**

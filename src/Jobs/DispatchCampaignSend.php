@@ -21,7 +21,8 @@ use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
  *
  * It runs once and is never retried: a dispatch the service may have taken without confirming
  * must be checked in the service by a person, not tried again, or the campaign could go out twice.
- * A send whose outcome is already recorded is left alone for the same reason.
+ * A send whose outcome is already recorded is left alone for the same reason. Once a one-off send
+ * has an outcome, its addresses are reduced to their count and hash.
  */
 #[Tries(1)]
 final class DispatchCampaignSend implements ShouldQueue
@@ -71,6 +72,10 @@ final class DispatchCampaignSend implements ShouldQueue
         if ($state === 'frozen' || $state === 'dispatching') {
             $store->jobFailed($this->sendId, $exception);
         }
+
+        if ($state !== null) {
+            $store->purgeRecipients($this->sendId);
+        }
     }
 
     /**
@@ -97,5 +102,8 @@ final class DispatchCampaignSend implements ShouldQueue
             $store->failed($this->sendId, $dispatchFailed);
             Log::error('A campaign send failed.', ['send_record' => $this->sendId, 'service' => $dispatchFailed->service, 'uncertain' => $dispatchFailed->uncertain, 'exception' => $dispatchFailed]);
         }
+
+        // The send has an outcome, so its addresses are no longer needed
+        $store->purgeRecipients($this->sendId);
     }
 }

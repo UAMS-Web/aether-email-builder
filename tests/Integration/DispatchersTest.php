@@ -14,6 +14,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchState;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\RoutingDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
@@ -284,7 +285,8 @@ it('binds the dispatcher the config names, unless the host binds its own', funct
     expect(app(CampaignDispatcher::class))->toBeInstanceOf(LogDispatcher::class);
 
     config()->set('aether-email-builder.sending.dispatcher', 'sendy');
-    expect(app(CampaignDispatcher::class))->toBeInstanceOf(SendyDispatcher::class);
+    expect(app(CampaignDispatcher::class))->toBeInstanceOf(RoutingDispatcher::class)
+        ->and(app(CampaignDispatcher::class)->service())->toBe('Sendy');
 
     config()->set('aether-email-builder.sending.dispatcher', 'mailchimp');
     expect(fn (): mixed => app(CampaignDispatcher::class))->toThrow(InvalidArgumentException::class, '`sendy` or `log`');

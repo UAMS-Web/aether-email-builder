@@ -10,7 +10,7 @@ use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
 
 /**
- * The entry action that sends an approved campaign to its lists.
+ * The entry action that sends an approved campaign to its lists, or a one-off to its pasted addresses.
  *
  * It freezes the campaign as approved and queues its dispatch. It refuses while the campaign is
  * not approved as it stands, its sending fields are incomplete, or it has a preflight blocker,
@@ -61,7 +61,7 @@ final class SendCampaign extends CampaignAction
     #[\Override]
     public function buttonText(): string
     {
-        return __('Send to lists');
+        return __('Send');
     }
 
     /**
@@ -74,7 +74,9 @@ final class SendCampaign extends CampaignAction
         $refusals = $campaign instanceof Entry ? app(CampaignSending::class)->sendRefusals($campaign) : [];
 
         return $refusals === []
-            ? __('This sends the campaign, as approved, to its lists. It cannot be undone.')
+            ? ($campaign instanceof Entry && CampaignSending::isOneOff($campaign)
+                ? __("This sends the campaign, as approved, to its :count pasted addresses, leaving out anyone who opted out of the site's email. It cannot be undone.", ['count' => count(app(CampaignSending::class)->recipients($campaign))])
+                : __('This sends the campaign, as approved, to its lists. It cannot be undone.'))
             : __('This campaign cannot be sent yet:').' '.implode(' ', $refusals);
     }
 

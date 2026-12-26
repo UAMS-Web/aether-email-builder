@@ -24,6 +24,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Suppression;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\UnsubscribeLinks;
 use UAMSWeb\Aether\EmailBuilder\Mail\CampaignMail;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
@@ -46,6 +47,40 @@ final class NamedUnsubscribeLinks implements UnsubscribeLinks
     public function link(Recipient $recipient, SendRecord $record): string
     {
         return 'https://example.test/unsubscribe?send='.$record->id.'&to='.rawurlencode($recipient->email);
+    }
+}
+
+/**
+ * A suppression check that drops the given addresses, or cannot be made at all.
+ */
+final class ListedSuppression implements Suppression
+{
+    /**
+     * The sites each check was asked about.
+     *
+     * @var list<string>
+     */
+    public array $sites = [];
+
+    /**
+     * The check.
+     *
+     * @param  list<string>  $dropped  The addresses to drop.
+     * @param  bool  $fails  Whether it cannot be made.
+     */
+    public function __construct(private readonly array $dropped = [], private readonly bool $fails = false) {}
+
+    /**
+     * {@inheritDoc}
+     */
+    public function keep(array $recipients, string $site): array
+    {
+        $this->sites[] = $site;
+        if ($this->fails) {
+            throw new RuntimeException("Sendy could not say whether a recipient may be sent to on the list 'LIST-A'.");
+        }
+
+        return array_values(array_filter($recipients, fn (Recipient $recipient): bool => ! in_array($recipient->email, $this->dropped, true)));
     }
 }
 
@@ -154,17 +189,19 @@ function oneOffRecord(array $recipients, array $listIds = []): SendRecord
         new Sender('UAMS Clinic', 'clinic@example.org', 'pat.author@example.org'),
         sharedValues: ['site_name' => 'UAMS Health'],
         recipients: $recipients,
+        site: 'default',
     );
 }
 
 /**
- * The mailer dispatcher, on the given mailer or the site's.
+ * The mailer dispatcher, on the given mailer or the site's, with the given suppression check or one that drops nobody.
  *
  * @param  Mailer|null  $mailer  The mailer, or null for the site's.
+ * @param  Suppression|null  $suppression  The suppression check.
  */
-function mailerDispatcher(?Mailer $mailer = null): MailerDispatcher
+function mailerDispatcher(?Mailer $mailer = null, ?Suppression $suppression = null): MailerDispatcher
 {
-    return new MailerDispatcher($mailer ?? app(Mailer::class), app(MergeTagRegistry::class), new NamedUnsubscribeLinks, '[unsubscribe]');
+    return new MailerDispatcher($mailer ?? app(Mailer::class), app(MergeTagRegistry::class), new NamedUnsubscribeLinks, '[unsubscribe]', $suppression ?? new ListedSuppression);
 }
 
 /**
@@ -312,3 +349,24 @@ it('builds a real message with the parts, sender, reply address, recipient and o
         ->and($message->getHtmlBody())->toContain('&amp;to=pat%40example.org')
         ->and(trim((string) $message->getTextBody()))->toBe("Hi Pat, from UAMS Health.\nUnsubscribe: {$link}");
 });
+
+it('drops and counts each recipient opted out, bounced or complained on a list of the site, before sending', function (): void {
+    Mail::fake();
+    $suppression = new ListedSuppression(['lee@example.org']);
+    $result = mailerDispatcher(suppression: $suppression)->dispatch(oneOffRecord([new Recipient('pat@example.org'), new Recipient('lee@example.org'), new Recipient('sam@example.org')]));
+
+    expect([$result->recipients, $result->suppressed, $suppression->sites])->toBe([2, 1, ['default']]);
+    Mail::assertSentCount(2);
+    Mail::assertNotSent(CampaignMail::class, fn (CampaignMail $mail): bool => $mail->hasTo('lee@example.org'));
+});
+
+it('refuses a send whose every recipient opted out, or whose opt-outs cannot be checked, sending to nobody', function (ListedSuppression $suppression, string $answer): void {
+    Mail::fake();
+    $failure = mailerFailure(fn (): mixed => mailerDispatcher(suppression: $suppression)->dispatch(oneOffRecord([new Recipient('pat@example.org'), new Recipient('lee@example.org')])));
+
+    expect([$failure->uncertain, $failure->answer])->toBe([false, $answer]);
+    Mail::assertNothingSent();
+})->with([
+    'all opted out' => [fn (): ListedSuppression => new ListedSuppression(['pat@example.org', 'lee@example.org']), 'every one of the 2 recipients has opted out, bounced or complained, so nobody was sent to.'],
+    'check failed' => [fn (): ListedSuppression => new ListedSuppression(fails: true), "the recipients could not be checked against opt-outs, so nobody was sent to: Sendy could not say whether a recipient may be sent to on the list 'LIST-A'."],
+]);

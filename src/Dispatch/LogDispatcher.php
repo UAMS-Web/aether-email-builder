@@ -43,6 +43,7 @@ final class LogDispatcher implements CampaignDispatcher
             'send_record' => $record->id,
             'title' => $record->title,
             'lists' => count($record->listIds),
+            'recipients' => count($record->recipients),
             'send_at' => $record->sendAt?->format(DATE_ATOM),
             'tracking' => $record->tracking->value,
         ]);

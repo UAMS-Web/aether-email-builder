@@ -184,13 +184,15 @@ it('refuses senders not shaped as the config file describes', function (mixed $c
     'bad address' => [['news' => ['name' => 'News', 'email' => 'news']]],
 ]);
 
-it('offers a campaign its lists from the registry, the approved senders, a send time and aggregate-only tracking by default', function (): void {
+it('offers a campaign lists or pasted addresses, its lists from the registry, the approved senders, a send time and aggregate-only tracking by default', function (): void {
     config(['aether-email-builder.sending.senders' => ['news' => ['name' => 'UAMS News', 'email' => 'news@example.org']]]);
     $fields = sendingFields();
 
-    expect(array_keys($fields))->toBe(['lists', 'sender', 'send_at', 'tracking', 'tracking_justification'])
-        ->and($fields['lists'])->toMatchArray(['type' => 'entries', 'collections' => ['campaign_lists'], 'create' => false])
+    expect(array_keys($fields))->toBe(['audience', 'lists', 'sender', 'reply_to_author', 'send_at', 'tracking', 'tracking_justification'])
+        ->and($fields['audience'])->toMatchArray(['type' => 'button_group', 'options' => ['lists' => 'Lists', 'addresses' => 'Pasted addresses'], 'default' => 'lists'])
+        ->and($fields['lists'])->toMatchArray(['type' => 'entries', 'collections' => ['campaign_lists'], 'create' => false, 'if' => ['audience' => 'equals lists']])
         ->and($fields['sender'])->toMatchArray(['type' => 'select', 'options' => ['news' => 'UAMS News <news@example.org>']])
+        ->and($fields['reply_to_author'])->toMatchArray(['type' => 'toggle'])
         ->and($fields['send_at'])->toMatchArray(['type' => 'date', 'time_enabled' => true])
         ->and($fields['tracking'])->toMatchArray(['type' => 'button_group', 'default' => 'aggregate'])
         ->and(array_keys(is_array($fields['tracking']['options'] ?? null) ? $fields['tracking']['options'] : []))->toBe(['aggregate', 'per_recipient'])

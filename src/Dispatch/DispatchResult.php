@@ -17,6 +17,7 @@ final readonly class DispatchResult
      * @param  DispatchState  $state  What the service reported.
      * @param  int|null  $recipients  The number of recipients, when the service reports it.
      * @param  int  $rejected  The number of recipients the service refused one by one, such as a mailbox that does not exist.
+     * @param  int  $suppressed  The number of recipients dropped before sending because they opted out, bounced or complained.
      */
     public function __construct(
         public string $service,
@@ -24,5 +25,6 @@ final readonly class DispatchResult
         public DispatchState $state,
         public ?int $recipients = null,
         public int $rejected = 0,
+        public int $suppressed = 0,
     ) {}
 }

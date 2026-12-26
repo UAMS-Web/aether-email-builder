@@ -8,6 +8,10 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SiteUnsubscribeLinks;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\Signup\InvalidLink;
 use UAMSWeb\Aether\EmailBuilder\Signup\PublicBrand;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
@@ -32,12 +36,14 @@ final class SubscriberController extends PublicPageController
      * @param  SignupSettings  $settings  The signup settings.
      * @param  SignedLinks  $signed  Opens the signed links.
      * @param  SubscriberLinks  $links  Builds the signed links.
+     * @param  CampaignLists  $registry  The list registry, which a one-off send's link names.
      */
     public function __construct(
         PublicBrand $brands,
         private readonly SignupSettings $settings,
         private readonly SignedLinks $signed,
         private readonly SubscriberLinks $links,
+        private readonly CampaignLists $registry,
     ) {
         parent::__construct($brands);
     }
@@ -119,7 +125,7 @@ final class SubscriberController extends PublicPageController
 
         return $this->page('unsubscribe', $subscriber['site'], [
             'action' => $request->fullUrl(),
-            'lists' => $this->labels($subscriber['lists']),
+            'lists' => array_column($this->targets($subscriber['site'], $subscriber['lists']), 'label'),
         ]);
     }
 
@@ -128,7 +134,7 @@ final class SubscriberController extends PublicPageController
      *
      * This is the one-click unsubscribe target: it needs nothing but the signed link.
      */
-    public function unsubscribe(Request $request, SendyClient $sendy): Response
+    public function unsubscribe(Request $request, SendyClient $sendy, SendStore $store): Response
     {
         $subscriber = $this->subscriber(SignedLinks::UNSUBSCRIBE, $request->query('token'));
         if ($subscriber instanceof Response) {
@@ -137,24 +143,42 @@ final class SubscriberController extends PublicPageController
 
         // A list the link names that is no longer configured cannot be left, so say so rather
         // than report an unsubscribe that did not happen
-        $unknown = array_values(array_filter($subscriber['lists'], fn (string $handle): bool => ! $this->settings->hasList($handle)));
+        $targets = $this->targets($subscriber['site'], $subscriber['lists']);
+        $oneOff = in_array(SiteUnsubscribeLinks::SITE_LISTS, $subscriber['lists'], true);
+        $unknown = array_values(array_diff($subscriber['lists'], [...array_keys($targets), SiteUnsubscribeLinks::SITE_LISTS]));
         if ($unknown !== []) {
-            Log::error('An unsubscribe link names lists that are not in the signup settings.', ['site' => $subscriber['site'], 'lists' => $unknown]);
+            Log::error('An unsubscribe link names lists the site no longer has.', ['site' => $subscriber['site'], 'lists' => $unknown]);
 
             return $this->message($subscriber['site'], 'We could not unsubscribe you', ['This link names a list we no longer have. Reply to any of our emails and we will remove you by hand.'], 409);
         }
 
+        // A one-off send's recipient is usually on none of the lists, so their opt-out is kept
+        // here, by the address's hash, before the lists are left
+        if ($oneOff) {
+            try {
+                $store->optOut($subscriber['site'], $subscriber['email']);
+            } catch (RuntimeException $runtimeException) {
+                Log::error('A one-off opt-out could not be recorded.', ['site' => $subscriber['site'], 'message' => $runtimeException->getMessage()]);
+
+                return $this->message($subscriber['site'], 'We could not make that change', ['Something went wrong on our side. Try again later.'], 500);
+            }
+        }
+
         try {
-            foreach ($subscriber['lists'] as $handle) {
-                $sendy->unsubscribe($subscriber['email'], $this->settings->lists[$handle]['id']);
+            foreach ($targets as $target) {
+                $sendy->unsubscribe($subscriber['email'], $target['id']);
             }
         } catch (SendyException $sendyException) {
             return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
-        $labels = $this->labels($subscriber['lists']);
+        $labels = array_column($targets, 'label');
+        $lines = $oneOff ? ['We will not email you directly again.'] : [];
+        if ($labels !== [] || ! $oneOff) {
+            $lines[] = $labels === [] ? 'You will not receive these emails again.' : 'You will not receive '.implode(', ', $labels).' again.';
+        }
 
-        return $this->message($subscriber['site'], 'You are unsubscribed', [$labels === [] ? 'You will not receive these emails again.' : 'You will not receive '.implode(', ', $labels).' again.'], 200, [
+        return $this->message($subscriber['site'], 'You are unsubscribed', $lines, 200, [
             'url' => $this->links->preferences($subscriber['email'], $subscriber['site']),
             'label' => 'Manage your other subscriptions',
         ]);
@@ -209,14 +233,32 @@ final class SubscriberController extends PublicPageController
     }
 
     /**
-     * The labels of list handles, as the settings name them.
+     * The lists a link names that can still be left, with Sendy's identifier and label, by the name the link gives.
      *
-     * @param  list<string>  $lists  The list handles.
-     * @return list<string>
+     * A link names a list in the signup settings by its handle, or, as a one-off send's link
+     * does, every registered list of its site with a Sendy list ID, as they are now. A name that
+     * resolves to no list is left out.
+     *
+     * @param  string  $site  The link's site.
+     * @param  list<string>  $lists  The lists the link names.
+     * @return array<string, array{id: string, label: string}>
      */
-    private function labels(array $lists): array
+    private function targets(string $site, array $lists): array
     {
-        return array_values(array_map(fn (string $handle): string => $this->settings->lists[$handle]['label'], array_filter($lists, $this->settings->hasList(...))));
+        $targets = [];
+        foreach ($lists as $name) {
+            if ($this->settings->hasList($name)) {
+                $targets[$name] = ['id' => $this->settings->lists[$name]['id'], 'label' => $this->settings->lists[$name]['label']];
+            } elseif ($name === SiteUnsubscribeLinks::SITE_LISTS) {
+                foreach ($this->registry->inSite($site) as $list) {
+                    if ($list->sendyListId !== '') {
+                        $targets[$name.'#'.$list->id] = ['id' => $list->sendyListId, 'label' => $list->title];
+                    }
+                }
+            }
+        }
+
+        return $targets;
     }
 
     /**

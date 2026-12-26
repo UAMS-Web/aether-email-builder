@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder;
 
 use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
@@ -15,6 +16,7 @@ use Statamic\Actions\Action;
 use Statamic\Auth\User;
 use Statamic\Entries\Collection as EntryCollection;
 use Statamic\Entries\Entry;
+use Statamic\Events\EntryDeleted;
 use Statamic\Events\EntrySaved;
 use Statamic\Events\EntrySaving;
 use Statamic\Facades\Blueprint;
@@ -29,6 +31,7 @@ use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
+use UAMSWeb\Aether\EmailBuilder\Actions\SetCampaignRecipients;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
@@ -36,8 +39,14 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\MailerDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\RoutingDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SendySuppression;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SiteUnsubscribeLinks;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Suppression;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\UnsubscribeLinks;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Dns\SystemDnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
@@ -45,6 +54,7 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
+use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
@@ -92,14 +102,15 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The entry actions: opening a campaign's preview page, mailing it as a test, approving or
-     * rejecting it, and sending it.
+     * The entry actions: opening a campaign's preview page, mailing it as a test, keeping a
+     * one-off campaign's recipients, approving or rejecting it, and sending it.
      *
      * @var list<class-string<Action>>
      */
     protected $actions = [
         PreviewCampaign::class,
         SendTestEmail::class,
+        SetCampaignRecipients::class,
         ApproveCampaign::class,
         RejectCampaign::class,
         SendCampaign::class,
@@ -193,6 +204,18 @@ class ServiceProvider extends AddonServiceProvider
             return new SendStore(Storage::disk($disk));
         });
 
+        // Send a one-off through the site's mailer, after checking every list of its site for
+        // opt-outs, with a link that leaves them all; a host may bind its own check or links
+        $this->app->bindIf(Suppression::class, SendySuppression::class);
+        $this->app->bindIf(UnsubscribeLinks::class, SiteUnsubscribeLinks::class);
+        $this->app->bind(MailerDispatcher::class, fn (Application $app): MailerDispatcher => new MailerDispatcher(
+            $app->make(Mailer::class),
+            $app->make(MergeTagRegistry::class),
+            $app->make(UnsubscribeLinks::class),
+            self::unsubscribePlaceholder(),
+            $app->make(Suppression::class),
+        ));
+
         // Hand frozen sends to the configured dispatcher, unless the host binds its own
         $this->app->bindIf(CampaignDispatcher::class, fn (Application $app): CampaignDispatcher => self::dispatcher($app));
 
@@ -223,6 +246,25 @@ class ServiceProvider extends AddonServiceProvider
     }
 
     /**
+     * Drop a campaign's pasted addresses once it is deleted or set to go to lists.
+     *
+     * @param  mixed  $entry  The saved or deleted entry; anything but a campaign is ignored.
+     * @param  bool  $deleted  Whether the entry was deleted.
+     */
+    public static function forgetPastedRecipients(mixed $entry, bool $deleted): void
+    {
+        $collection = $entry instanceof Entry ? $entry->collection() : null;
+        if (! $entry instanceof Entry || ! $collection instanceof EntryCollection || $collection->handle() !== self::campaignCollection()) {
+            return;
+        }
+
+        $campaignId = $entry->id();
+        if (is_string($campaignId) && ($deleted || ! CampaignSending::isOneOff($entry))) {
+            app(SendStore::class)->setRecipients($campaignId, []);
+        }
+    }
+
+    /**
      * Register the add-on's templates and the site's configured ones, and serve their blueprints.
      *
      * Statamic runs this once every provider has booted, so a template a site registered from
@@ -242,6 +284,12 @@ class ServiceProvider extends AddonServiceProvider
         // Remember everyone who saves a campaign, so none of them can review it
         Event::listen(EntrySaved::class, static function (EntrySaved $event): void {
             self::recordContributor($event->entry);
+            self::forgetPastedRecipients($event->entry, deleted: false);
+        });
+
+        // Keep no pasted address for a campaign that is gone, or no longer sent to pasted addresses
+        Event::listen(EntryDeleted::class, static function (EntryDeleted $event): void {
+            self::forgetPastedRecipients($event->entry, deleted: true);
         });
 
         // Offer the test-send, approval and send permissions on the role editor, apart from viewing a campaign
@@ -330,7 +378,7 @@ class ServiceProvider extends AddonServiceProvider
 
         return match ($sending['dispatcher'] ?? 'sendy') {
             'log' => new LogDispatcher($app->make(LoggerInterface::class)),
-            'sendy' => self::sendyDispatcher($app, $sending),
+            'sendy' => new RoutingDispatcher(self::sendyDispatcher($app, $sending), $app->make(MailerDispatcher::class)),
             default => throw new InvalidArgumentException('The `aether-email-builder.sending.dispatcher` config must be `sendy` or `log`.'),
         };
     }

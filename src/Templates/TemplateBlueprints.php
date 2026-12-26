@@ -11,6 +11,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Rules\RegisteredMergeTags;
+use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
 
 /**
@@ -89,8 +90,10 @@ final class TemplateBlueprints
                     'sections' => [[
                         'instructions' => 'Who the campaign goes to and from, and when. It is sent only once it passes preflight and someone other than its author approves it.',
                         'fields' => [
-                            ['handle' => CampaignLists::CAMPAIGN_FIELD, 'field' => ['type' => 'entries', 'display' => 'Lists', 'instructions' => 'The lists in Sendy the campaign goes to, from the list registry.', 'collections' => [ServiceProvider::listCollection()], 'create' => false, 'mode' => 'select']],
+                            ['handle' => CampaignSending::AUDIENCE_FIELD, 'field' => ['type' => 'button_group', 'display' => 'Send to', 'instructions' => 'Lists in Sendy, or a one-off to addresses you paste with the Recipients action. The pasted addresses are kept apart from the campaign and checked against every list of the site, so nobody who opted out gets it.', 'options' => [CampaignSending::TO_LISTS => 'Lists', CampaignSending::TO_ADDRESSES => 'Pasted addresses'], 'default' => CampaignSending::TO_LISTS]],
+                            ['handle' => CampaignLists::CAMPAIGN_FIELD, 'field' => ['type' => 'entries', 'display' => 'Lists', 'instructions' => 'The lists in Sendy the campaign goes to, from the list registry.', 'collections' => [ServiceProvider::listCollection()], 'create' => false, 'mode' => 'select', 'if' => [CampaignSending::AUDIENCE_FIELD => 'equals '.CampaignSending::TO_LISTS]]],
                             ['handle' => 'sender', 'field' => ['type' => 'select', 'display' => 'Sender', 'instructions' => 'Who the campaign is from, from the approved senders.', 'options' => $senders->options(), 'clearable' => true]],
+                            ['handle' => CampaignSending::REPLY_TO_AUTHOR_FIELD, 'field' => ['type' => 'toggle', 'display' => 'Replies go to the author', 'instructions' => "The email stays from the sender, and a reply goes to the campaign's author instead of the sender's reply address."]],
                             ['handle' => 'send_at', 'field' => ['type' => 'date', 'display' => 'Send at', 'instructions' => 'Leave blank to send as soon as it is approved. Sendy sends only on five-minute marks, such as 9:05.', 'time_enabled' => true, 'mode' => 'single']],
                             ['handle' => 'tracking', 'field' => ['type' => 'button_group', 'display' => 'Open and click tracking', 'options' => [Tracking::Aggregate->value => 'Aggregate only', Tracking::PerRecipient->value => 'Per recipient'], 'default' => Tracking::Aggregate->value]],
                             ['handle' => 'tracking_justification', 'field' => ['type' => 'textarea', 'display' => 'Why per-recipient tracking', 'instructions' => 'Per-recipient tracking ties each open and click to a person, so it needs a recorded reason.', 'if' => ['tracking' => 'equals '.Tracking::PerRecipient->value], 'validate' => ['required_if:tracking,'.Tracking::PerRecipient->value]]],

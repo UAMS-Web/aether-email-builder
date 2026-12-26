@@ -88,6 +88,18 @@ final readonly class Recipient
     }
 
     /**
+     * The fingerprint of a set of recipients: their addresses, case ignored, and names, in order.
+     *
+     * It stands in for the addresses once they are purged, and lets an approval cover them.
+     *
+     * @param  list<self>  $recipients  The recipients.
+     */
+    public static function hash(array $recipients): string
+    {
+        return hash('sha256', json_encode(array_map(static fn (self $recipient): array => [strtolower($recipient->email), $recipient->name], $recipients), JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * Split a paste into entries.
      *
      * A line break always separates entries, so an unclosed quote cannot swallow the rest of the paste.
