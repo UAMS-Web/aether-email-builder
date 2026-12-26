@@ -29,9 +29,9 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 /**
  * Approves, rejects and sends a campaign.
  *
- * An approval is of the campaign as it stood: its compiled message, lists, sender, send time
- * and tracking, held as a fingerprint. Any change to those voids it. Nobody approves a campaign
- * they wrote or last edited, and nothing with a preflight blocker is approved or sent. Sending
+ * An approval is of the send record the campaign would make as it stood, held as a fingerprint:
+ * any change to what would be sent voids it. Nobody who has saved a campaign approves or rejects
+ * it, and nothing with a preflight blocker is approved or sent. Sending
  * freezes the compiled message onto a send record and queues its dispatch; the approval is then
  * used up, so a second send needs a second approval.
  */
@@ -388,7 +388,7 @@ final readonly class CampaignSending
     }
 
     /**
-     * The identifiers of the users who wrote or last edited a campaign.
+     * The identifiers of the campaign's author and last editor, as the entry records them.
      *
      * @param  Entry  $campaign  The campaign.
      * @return list<string>

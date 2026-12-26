@@ -10,7 +10,7 @@ use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
 
 /**
- * The entry action that approves a campaign as it stands, for someone who did not write or last edit it.
+ * The entry action that approves a campaign as it stands, for someone who has never saved it.
  */
 final class ApproveCampaign extends CampaignAction
 {
@@ -66,7 +66,7 @@ final class ApproveCampaign extends CampaignAction
      * @param  array<string, mixed>  $values  The form's values: none.
      * @return string The message the Control Panel shows.
      *
-     * @throws SendRefused When the user wrote or last edited it, or it has a preflight blocker.
+     * @throws SendRefused When the user has saved it, its sending fields are incomplete, or it has a preflight blocker.
      */
     #[\Override]
     public function run($items, $values): string
