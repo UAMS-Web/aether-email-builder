@@ -7,14 +7,17 @@ namespace UAMSWeb\Aether\EmailBuilder\Dispatch;
 use RuntimeException;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyException;
 
 /**
- * Asks Sendy each recipient's standing on every registered list of the send's site.
+ * Drops each recipient who opted out of the site's one-off sends, then asks Sendy the standing of
+ * the rest on every registered list of the send's site.
  *
  * A recipient unsubscribed, bounced or complained on any of those lists is dropped. A soft bounce
- * is a passing failure, and an address on none of the lists has never asked anything, so both stay.
+ * is a passing failure, and an address on none of the lists has asked nothing there, so both stay
+ * unless the add-on's own opt-out record names them.
  */
 final readonly class SendySuppression implements Suppression
 {
@@ -30,51 +33,46 @@ final readonly class SendySuppression implements Suppression
      *
      * @param  SendyClient  $sendy  Reaches Sendy.
      * @param  CampaignLists  $lists  The list registry.
+     * @param  SendStore  $store  Holds the one-off opt-outs.
      */
     public function __construct(
         private SendyClient $sendy,
         private CampaignLists $lists,
+        private SendStore $store,
     ) {}
 
     /**
      * {@inheritDoc}
+     *
+     * Every recipient's standing on every list is asked a few at a time, so a one-off of a few
+     * hundred addresses is checked in seconds.
+     *
+     * @throws RuntimeException When the opt-out record cannot be read, or Sendy cannot answer.
      */
     public function keep(array $recipients, string $site): array
     {
+        $recipients = array_values(array_filter($recipients, fn (Recipient $recipient): bool => ! $this->store->optedOut($site, $recipient->email)));
         $listIds = array_values(array_unique(array_filter(array_map(static fn (CampaignList $list): string => $list->sendyListId, $this->lists->inSite($site)), static fn (string $id): bool => $id !== '')));
-
-        $kept = [];
-        foreach ($recipients as $recipient) {
-            if (! $this->dropped($recipient, $listIds)) {
-                $kept[] = $recipient;
+        $queries = [];
+        foreach ($recipients as $index => $recipient) {
+            foreach ($listIds as $listId) {
+                $queries[] = ['email' => $recipient->email, 'list' => $listId, 'recipient' => $index];
             }
         }
 
-        return $kept;
-    }
+        try {
+            $statuses = $this->sendy->statuses(array_map(static fn (array $query): array => ['email' => $query['email'], 'list' => $query['list']], $queries));
+        } catch (SendyException $sendyException) {
+            throw new RuntimeException('Sendy could not say whether every recipient may be sent to: '.$sendyException->getMessage());
+        }
 
-    /**
-     * Whether any of the lists has the recipient unsubscribed, bounced or complained.
-     *
-     * @param  Recipient  $recipient  The recipient.
-     * @param  list<string>  $listIds  Sendy's identifiers of the site's lists.
-     *
-     * @throws RuntimeException When Sendy cannot answer, naming the list but not the address.
-     */
-    private function dropped(Recipient $recipient, array $listIds): bool
-    {
-        foreach ($listIds as $listId) {
-            try {
-                $status = $this->sendy->status($recipient->email, $listId);
-            } catch (SendyException) {
-                throw new RuntimeException("Sendy could not say whether a recipient may be sent to on the list '{$listId}'.");
-            }
-
-            if (in_array($status, self::DROPPED, true)) {
-                return true;
+        $dropped = [];
+        foreach ($queries as $key => $query) {
+            if (in_array($statuses[$key] ?? null, self::DROPPED, true)) {
+                $dropped[$query['recipient']] = true;
             }
         }
 
-        return false;
+        return array_values(array_filter($recipients, static fn (int $index): bool => ! isset($dropped[$index]), ARRAY_FILTER_USE_KEY));
     }
 }

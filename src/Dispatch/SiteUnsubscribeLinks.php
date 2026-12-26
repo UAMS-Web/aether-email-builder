@@ -4,31 +4,29 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Dispatch;
 
-use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
-use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Signup\SubscriberLinks;
 
 /**
  * Gives a one-off recipient a signed link that unsubscribes them from every registered list of the send's site.
  *
  * A one-off send has no list of its own, so leaving it means leaving everything the site sends.
+ * The link names the site's lists as one name, resolved when it is followed, so a list added or
+ * removed since the send changes what it leaves rather than breaking it.
  */
 final readonly class SiteUnsubscribeLinks implements UnsubscribeLinks
 {
     /**
-     * The prefix that marks a list registry entry among the lists an unsubscribe link names.
+     * The name an unsubscribe link gives for every registered list of its site.
      */
-    public const string REGISTRY_PREFIX = 'campaign-list:';
+    public const string SITE_LISTS = 'campaign-lists:site';
 
     /**
      * The links.
      *
      * @param  SubscriberLinks  $links  Builds the signed links.
-     * @param  CampaignLists  $lists  The list registry.
      */
     public function __construct(
         private SubscriberLinks $links,
-        private CampaignLists $lists,
     ) {}
 
     /**
@@ -36,8 +34,6 @@ final readonly class SiteUnsubscribeLinks implements UnsubscribeLinks
      */
     public function link(Recipient $recipient, SendRecord $record): string
     {
-        $lists = array_map(static fn (CampaignList $list): string => self::REGISTRY_PREFIX.$list->id, $this->lists->inSite($record->site));
-
-        return $this->links->unsubscribe($recipient->email, $record->site, $lists);
+        return $this->links->unsubscribe($recipient->email, $record->site, [self::SITE_LISTS]);
     }
 }

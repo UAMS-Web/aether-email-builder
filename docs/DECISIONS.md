@@ -247,3 +247,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Why.** The campaign entry is kept in git, where an address would stay in the history for good. Checking every list of the site honors anyone who opted out of anything that site sends, and a one-off has no list of its own to leave.
 
 **Rejected.** Entering the addresses only at send time, which leaves them outside the approval, so the approver would not see who gets the email. Keeping them on the campaign entry, which puts them in git. One configured suppression list per site, which misses a person who left only one of the site's lists.
+
+## 2026-12-25: The add-on keeps a one-off recipient's opt-out as a hash of the address, per site (#21)
+
+**Decision.** Following a one-off send's unsubscribe link records the opt-out on the send disk as a file named by the SHA-256 of the lowercased address, under the campaign's site, holding no address; it then leaves the site's registered lists in Sendy, resolved as they are when the link is followed. Before the mailer sends, suppression drops every address with that record without asking Sendy, then checks the rest against the site's lists.
+
+**Why.** Most pasted recipients are on none of the site's lists. Sendy answers an unsubscribe from a list the address is not on with "Email does not exist.", so leaving the lists recorded nothing, the page still said the person was unsubscribed, and the next one-off to paste them would have sent again. The record needs no setup, stores no plain address, and keeps Sendy as it is for list members.
+
+**Rejected.** A per-site opt-out list in Sendy, subscribed then unsubscribed: it needs a list per site set up in Sendy and the registry, and briefly subscribes a person who never agreed to it, which can start the welcome and follow-up emails Sendy sends to new subscribers. Leaving it as built: the opt-out silently fails for non-members.
+
+**Residual.** The hash of a known address can be recomputed, so the record shows whether a given address opted out to anyone who can read the send disk. The record is kept for good, since it has to outlive every send.

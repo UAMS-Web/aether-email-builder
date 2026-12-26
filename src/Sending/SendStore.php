@@ -26,7 +26,8 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
  * tracking and what became of it, and nothing rewrites its message once frozen: a later edit to
  * the campaign changes only the campaign. A list send's file holds no recipient address. A
  * one-off send's pasted addresses are kept, apart from the campaign, until its send is dispatched,
- * and then only their count and hash remain.
+ * and then only their count and hash remain. A one-off recipient's opt-out from a site is a file
+ * named by the hash of the address, which holds no address.
  */
 final readonly class SendStore
 {
@@ -218,6 +219,32 @@ final readonly class SendStore
     }
 
     /**
+     * Record that an address asked a site's one-off sends to stop, by its hash alone.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When it cannot be recorded.
+     */
+    public function optOut(string $site, string $email): void
+    {
+        $this->write($this->optOutPath($site, $email), ['at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Whether an address has asked a site's one-off sends to stop.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When the site's handle cannot be a folder name.
+     */
+    public function optedOut(string $site, string $email): bool
+    {
+        return $this->disk->exists($this->optOutPath($site, $email));
+    }
+
+    /**
      * Reduce a frozen send's addresses to their count and hash, and drop the campaign's pasted
      * addresses when they are the ones that were frozen.
      *
@@ -360,6 +387,19 @@ final readonly class SendStore
     private function contributorsPath(string $campaignId): string
     {
         return $this->prefix.'/contributors/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * Where an address's opt-out from a site is recorded: a file named by its hash, so no address is stored.
+     *
+     * @param  string  $site  The site's handle.
+     * @param  string  $email  The address.
+     *
+     * @throws RuntimeException When the site's handle cannot be a folder name.
+     */
+    private function optOutPath(string $site, string $email): string
+    {
+        return $this->prefix.'/opt-outs/'.self::safe($site).'/'.hash('sha256', strtolower(trim($email))).'.json';
     }
 
     /**

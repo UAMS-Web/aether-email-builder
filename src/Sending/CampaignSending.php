@@ -295,9 +295,13 @@ final readonly class CampaignSending
 
             unset($job);
         } catch (Throwable $throwable) {
-            $this->store->notQueued($record->id, $throwable);
-            $this->store->purgeRecipients($record->id, keepPasted: true);
-            $this->store->decide(self::id($campaign), $approval);
+            // A queue that runs the job as it is queued throws the job's own failure here, once
+            // the job has recorded it; only a send still frozen was never taken
+            if (($this->store->outcome($record->id)['state'] ?? null) === 'frozen') {
+                $this->store->notQueued($record->id, $throwable);
+                $this->store->purgeRecipients($record->id, keepPasted: true);
+                $this->store->decide(self::id($campaign), $approval);
+            }
 
             throw $throwable;
         }
@@ -383,12 +387,33 @@ final readonly class CampaignSending
             $sendAt = self::sendAt($campaign);
             if ($sendAt instanceof DateTimeImmutable && $sendAt <= new DateTimeImmutable) {
                 $reasons[] = __('The send time has passed; pick a later one, or clear it to send now.');
+            } elseif ($sendAt instanceof DateTimeImmutable && self::isOneOff($campaign) && ! self::queueCanHold($sendAt)) {
+                $reasons[] = __("This site's queue cannot hold a send until its time, so a campaign sent to pasted addresses would go at once; clear the send time, or ask for a queue that can.");
             }
         } catch (InvalidArgumentException) {
             // incomplete() has reported it
         }
 
         return $reasons;
+    }
+
+    /**
+     * Whether the queue the send's job goes to can hold it until a time.
+     *
+     * The `sync` driver runs a job as it is queued, and SQS holds one for 15 minutes at most.
+     *
+     * @param  DateTimeImmutable  $sendAt  When the send is due.
+     */
+    private static function queueCanHold(DateTimeImmutable $sendAt): bool
+    {
+        $connection = config('queue.default');
+        $driver = is_string($connection) ? config("queue.connections.{$connection}.driver") : null;
+
+        return match ($driver) {
+            'sync', null => false,
+            'sqs' => $sendAt->getTimestamp() - time() <= 900,
+            default => true,
+        };
     }
 
     /**

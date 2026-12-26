@@ -6,6 +6,8 @@ namespace UAMSWeb\Aether\EmailBuilder\Signup;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 
 /**
  * Subscribes and unsubscribes an address through Sendy's API, and reads its status on a list.
@@ -106,6 +108,53 @@ final readonly class SendyClient
     {
         $answer = $this->post('/api/subscribers/subscription-status.php', ['api_key' => $this->apiKey, 'email' => $email, 'list_id' => $listId], $listId);
 
+        return self::readStatus($answer, $listId);
+    }
+
+    /**
+     * Read many statuses at once, a few requests at a time, as `status()` reads one.
+     *
+     * @param  array<array-key, array{email: string, list: string}>  $queries  Each address and Sendy list ID, by a key of the caller's.
+     * @param  int<1, max>  $concurrency  How many requests run at once.
+     * @return array<array-key, string> Each status, by the query's key.
+     *
+     * @throws SendyException When Sendy cannot be reached or answers with an error for any of them, naming the list and not the address.
+     */
+    public function statuses(array $queries, int $concurrency = 10): array
+    {
+        $responses = $this->http->pool(function (Pool $pool) use ($queries): void {
+            foreach ($queries as $key => $query) {
+                $pool->as((string) $key)->asForm()->timeout(15)->post($this->url.'/api/subscribers/subscription-status.php', ['api_key' => $this->apiKey, 'email' => $query['email'], 'list_id' => $query['list']]);
+            }
+        }, $concurrency);
+
+        $statuses = [];
+        foreach ($queries as $key => $query) {
+            $response = $responses[(string) $key] ?? null;
+            if (! $response instanceof Response) {
+                throw new SendyException("Sendy could not be reached for the list '{$query['list']}'.");
+            }
+
+            if (! $response->successful()) {
+                throw new SendyException("Sendy answered HTTP {$response->status()} for the list '{$query['list']}'.");
+            }
+
+            $statuses[$key] = self::readStatus(trim($response->body()), $query['list']);
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * One of Sendy's statuses from its answer.
+     *
+     * @param  string  $answer  Sendy's answer.
+     * @param  string  $listId  The Sendy list ID.
+     *
+     * @throws SendyException When the answer is not a status.
+     */
+    private static function readStatus(string $answer, string $listId): string
+    {
         return match ($answer) {
             'Subscribed', 'Unsubscribed', 'Unconfirmed', 'Bounced', 'Soft bounced', 'Complained' => $answer,
             'Email does not exist in list' => 'Not subscribed',

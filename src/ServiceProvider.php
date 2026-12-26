@@ -16,6 +16,7 @@ use Statamic\Actions\Action;
 use Statamic\Auth\User;
 use Statamic\Entries\Collection as EntryCollection;
 use Statamic\Entries\Entry;
+use Statamic\Events\EntryDeleted;
 use Statamic\Events\EntrySaved;
 use Statamic\Events\EntrySaving;
 use Statamic\Facades\Blueprint;
@@ -53,6 +54,7 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
+use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
@@ -244,6 +246,25 @@ class ServiceProvider extends AddonServiceProvider
     }
 
     /**
+     * Drop a campaign's pasted addresses once it is deleted or set to go to lists.
+     *
+     * @param  mixed  $entry  The saved or deleted entry; anything but a campaign is ignored.
+     * @param  bool  $deleted  Whether the entry was deleted.
+     */
+    public static function forgetPastedRecipients(mixed $entry, bool $deleted): void
+    {
+        $collection = $entry instanceof Entry ? $entry->collection() : null;
+        if (! $entry instanceof Entry || ! $collection instanceof EntryCollection || $collection->handle() !== self::campaignCollection()) {
+            return;
+        }
+
+        $campaignId = $entry->id();
+        if (is_string($campaignId) && ($deleted || ! CampaignSending::isOneOff($entry))) {
+            app(SendStore::class)->setRecipients($campaignId, []);
+        }
+    }
+
+    /**
      * Register the add-on's templates and the site's configured ones, and serve their blueprints.
      *
      * Statamic runs this once every provider has booted, so a template a site registered from
@@ -263,6 +284,12 @@ class ServiceProvider extends AddonServiceProvider
         // Remember everyone who saves a campaign, so none of them can review it
         Event::listen(EntrySaved::class, static function (EntrySaved $event): void {
             self::recordContributor($event->entry);
+            self::forgetPastedRecipients($event->entry, deleted: false);
+        });
+
+        // Keep no pasted address for a campaign that is gone, or no longer sent to pasted addresses
+        Event::listen(EntryDeleted::class, static function (EntryDeleted $event): void {
+            self::forgetPastedRecipients($event->entry, deleted: true);
         });
 
         // Offer the test-send, approval and send permissions on the role editor, apart from viewing a campaign

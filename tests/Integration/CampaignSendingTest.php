@@ -513,6 +513,7 @@ it('voids the approval of a one-off campaign when its pasted addresses change', 
 
 it('freezes a one-off send with its recipients and site, and holds a scheduled one in the queue until its time', function (string $audience, ?string $sendAt, ?string $delay): void {
     Queue::fake();
+    config(['queue.default' => 'database']);
     $campaign = sendingCampaign($audience === 'addresses' ? ['audience' => 'addresses', 'lists' => [], 'send_at' => $sendAt] : ['send_at' => $sendAt]);
     sending()->setRecipients($campaign, 'Pat Doe <pat@example.org>', 'aeb-author');
     sending()->approve($campaign, 'aeb-approver');
@@ -527,6 +528,20 @@ it('freezes a one-off send with its recipients and site, and holds a scheduled o
     'one-off now' => ['addresses', null, null],
     'one-off scheduled' => ['addresses', '2099-01-01T09:07:00+00:00', '2099-01-01T09:07:00+00:00'],
     'list send scheduled, which Sendy holds' => ['lists', '2099-01-01T09:05:00+00:00', null],
+]);
+
+it('refuses a scheduled one-off on a queue that cannot hold it until its time', function (string $connection, string $sendAt, bool $refused): void {
+    config(['queue.default' => $connection, 'queue.connections.aeb-sqs' => ['driver' => 'sqs']]);
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => [], 'send_at' => new DateTimeImmutable($sendAt)->format(DATE_ATOM)]);
+    sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    $reason = "This site's queue cannot hold a send until its time, so a campaign sent to pasted addresses would go at once; clear the send time, or ask for a queue that can.";
+
+    expect(in_array($reason, sending()->sendRefusals($campaign), true))->toBe($refused);
+})->with([
+    'sync, scheduled' => ['sync', '+1 day', true],
+    'sqs, past 15 minutes' => ['aeb-sqs', '+20 minutes', true],
+    'sqs, within 15 minutes' => ['aeb-sqs', '+10 minutes', false],
+    'database, scheduled' => ['database', '+1 day', false],
 ]);
 
 it('keeps a paste made after the send was frozen, and the paste of a send the queue refused', function (): void {
@@ -550,6 +565,41 @@ it('keeps a paste made after the send was frozen, and the paste of a send the qu
     expect(fn (): string => sending()->send($refused, 'aeb-sender'))->toThrow(RuntimeException::class, 'The queue is down.')
         ->and(array_map(static fn (Recipient $recipient): string => $recipient->email, sending()->recipients($refused)))->toBe(['sam@example.org'])
         ->and(sending()->status($refused))->toBe(ApprovalStatus::Approved);
+});
+
+it('keeps what a job run as it is queued recorded when it fails, rather than calling the send never queued', function (): void {
+    config(['queue.default' => 'sync']);
+    $dispatcher = Mockery::mock(CampaignDispatcher::class);
+    $dispatcher->shouldReceive('service')->andReturn('Sendy');
+    $dispatcher->shouldReceive('dispatch')->andThrow(new RuntimeException('The connection dropped.'));
+    app()->instance(CampaignDispatcher::class, $dispatcher);
+    $disk = sendingDisk();
+    app()->instance(SendStore::class, new SendStore($disk));
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+
+    expect(fn (): string => sending()->send($campaign, 'aeb-sender'))->toThrow(RuntimeException::class, 'The connection dropped.');
+
+    $outcomes = array_map(static fn (string $file): mixed => app(SendStore::class)->outcome(basename($file, '.json'))['state'] ?? null, $disk->files('aether-email-builder/sends'));
+    expect($outcomes)->toBe(['uncertain'])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Sent);
+});
+
+it('forgets a campaign’s pasted addresses once it is set to go to lists, or deleted', function (): void {
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    ServiceProvider::forgetPastedRecipients($campaign, deleted: false);
+    $kept = sending()->recipients($campaign);
+
+    $campaign->set('audience', 'lists');
+    ServiceProvider::forgetPastedRecipients($campaign, deleted: false);
+    $switched = sending()->recipients($campaign);
+
+    $deleted = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($deleted, 'lee@example.org', 'aeb-author');
+    ServiceProvider::forgetPastedRecipients($deleted, deleted: true);
+
+    expect([count($kept), $switched, sending()->recipients($deleted)])->toBe([1, [], []]);
 });
 
 it('purges a one-off send’s addresses when its job fails, whatever it failed on', function (): void {
