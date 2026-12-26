@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Sending;
+
+use DateTimeImmutable;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use JsonException;
+use RuntimeException;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
+
+/**
+ * Keeps each campaign's approval and each frozen send as JSON files on a filesystem disk.
+ *
+ * A send file holds the compiled message, the list identifiers, the sender, the schedule, the
+ * tracking and what became of it. It holds no recipient address, and nothing rewrites its
+ * message once frozen: a later edit to the campaign changes only the campaign.
+ */
+final readonly class SendStore
+{
+    /**
+     * The store.
+     *
+     * @param  Filesystem  $disk  The disk the files are kept on.
+     * @param  string  $prefix  The folder on the disk, without a trailing slash.
+     */
+    public function __construct(
+        private Filesystem $disk,
+        private string $prefix = 'aether-email-builder',
+    ) {}
+
+    /**
+     * A campaign's latest approval decision, or null when there is none.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     *
+     * @throws RuntimeException When the stored decision cannot be read.
+     */
+    public function approval(string $campaignId): ?Approval
+    {
+        $data = $this->read($this->approvalPath($campaignId));
+        if ($data === null) {
+            return null;
+        }
+
+        return new Approval(
+            ApprovalStatus::from(self::string($data, 'status')),
+            self::string($data, 'user'),
+            new DateTimeImmutable(self::string($data, 'at')),
+            self::string($data, 'reason'),
+            self::string($data, 'fingerprint'),
+        );
+    }
+
+    /**
+     * Record a campaign's approval decision, replacing the last.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @param  Approval  $approval  The decision.
+     */
+    public function decide(string $campaignId, Approval $approval): void
+    {
+        $this->write($this->approvalPath($campaignId), [
+            'campaign' => $campaignId,
+            'status' => $approval->status->value,
+            'user' => $approval->userId,
+            'at' => $approval->at->format(DATE_ATOM),
+            'reason' => $approval->reason,
+            'fingerprint' => $approval->fingerprint,
+        ]);
+    }
+
+    /**
+     * Freeze a send: write its record, which nothing rewrites afterward but its outcome.
+     *
+     * @param  SendRecord  $record  The send.
+     * @param  string  $campaignId  The campaign's identifier.
+     * @param  string  $site  The handle of the site it is sent from.
+     * @param  string  $sentBy  The identifier of the user who sent it.
+     * @param  string  $approvedBy  The identifier of the user who approved it.
+     *
+     * @throws RuntimeException When a send of this identifier is already frozen.
+     */
+    public function freeze(SendRecord $record, string $campaignId, string $site, string $sentBy, string $approvedBy): void
+    {
+        $path = $this->sendPath($record->id);
+        if ($this->disk->exists($path)) {
+            throw new RuntimeException("The send '{$record->id}' is already frozen.");
+        }
+
+        $this->write($path, [
+            'id' => $record->id,
+            'campaign' => $campaignId,
+            'site' => $site,
+            'title' => $record->title,
+            'subject' => $record->message->subject,
+            'preheader' => $record->message->preheader,
+            'html' => $record->message->html->html,
+            'text' => $record->message->text,
+            'lists' => $record->listIds,
+            'sender' => ['name' => $record->sender->name, 'email' => $record->sender->email, 'reply_to' => $record->sender->replyTo],
+            'send_at' => $record->sendAt?->format(DATE_ATOM),
+            'tracking' => $record->tracking->value,
+            'shared_values' => $record->sharedValues,
+            'sent_by' => $sentBy,
+            'approved_by' => $approvedBy,
+            'frozen_at' => (new DateTimeImmutable)->format(DATE_ATOM),
+            'outcome' => ['state' => 'frozen'],
+        ]);
+    }
+
+    /**
+     * A frozen send, as the dispatcher receives it, or null when there is none.
+     *
+     * @param  string  $id  The send's identifier.
+     *
+     * @throws RuntimeException When the stored send cannot be read.
+     */
+    public function record(string $id): ?SendRecord
+    {
+        $data = $this->read($this->sendPath($id));
+        if ($data === null) {
+            return null;
+        }
+
+        $sender = is_array($data['sender'] ?? null) ? $data['sender'] : [];
+        $lists = is_array($data['lists'] ?? null) ? array_values(array_filter($data['lists'], is_string(...))) : [];
+        $shared = is_array($data['shared_values'] ?? null) ? array_filter($data['shared_values'], is_string(...)) : [];
+        $sendAt = $data['send_at'] ?? null;
+
+        return new SendRecord(
+            self::string($data, 'id'),
+            self::string($data, 'title'),
+            new CompiledCampaign(self::string($data, 'subject'), self::string($data, 'preheader'), new CompiledEmail(self::string($data, 'html')), self::string($data, 'text')),
+            $lists,
+            new Sender(self::string($sender, 'name'), self::string($sender, 'email'), self::string($sender, 'reply_to')),
+            is_string($sendAt) ? new DateTimeImmutable($sendAt) : null,
+            Tracking::from(self::string($data, 'tracking')),
+            array_filter($shared, is_string(...), ARRAY_FILTER_USE_KEY),
+        );
+    }
+
+    /**
+     * What became of a frozen send: its state and, once dispatched, the service's answer.
+     *
+     * @param  string  $id  The send's identifier.
+     * @return array<string, mixed>|null The outcome, or null when there is no such send.
+     */
+    public function outcome(string $id): ?array
+    {
+        $data = $this->read($this->sendPath($id));
+        $outcome = $data['outcome'] ?? null;
+        if (! is_array($outcome)) {
+            return null;
+        }
+
+        /** @var array<string, mixed> $outcome */
+        return $outcome;
+    }
+
+    /**
+     * Record that a send is being handed to the service, so a run that dies before the answer
+     * leaves it marked as possibly sent rather than as never tried.
+     *
+     * @param  string  $id  The send's identifier.
+     */
+    public function dispatching(string $id): void
+    {
+        $this->setOutcome($id, ['state' => 'dispatching', 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Record the service's answer to a send.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  DispatchResult  $result  What the service reported.
+     */
+    public function dispatched(string $id, DispatchResult $result): void
+    {
+        $this->setOutcome($id, ['state' => $result->state->value, 'service' => $result->service, 'reference' => $result->reference, 'recipients' => $result->recipients, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Record that the service refused a send, or may have taken it without confirming.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  DispatchFailed  $failure  The failure.
+     */
+    public function failed(string $id, DispatchFailed $failure): void
+    {
+        $this->setOutcome($id, ['state' => $failure->uncertain ? 'uncertain' : 'refused', 'service' => $failure->service, 'answer' => $failure->answer, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Replace a frozen send's outcome, leaving the rest of it as frozen.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  array<string, mixed>  $outcome  The outcome.
+     *
+     * @throws RuntimeException When there is no such send.
+     */
+    private function setOutcome(string $id, array $outcome): void
+    {
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        $data['outcome'] = $outcome;
+        $this->write($path, $data);
+    }
+
+    /**
+     * The path of a campaign's approval file.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function approvalPath(string $campaignId): string
+    {
+        return $this->prefix.'/approvals/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * The path of a send's file.
+     *
+     * @param  string  $id  The send's identifier.
+     */
+    private function sendPath(string $id): string
+    {
+        return $this->prefix.'/sends/'.self::safe($id).'.json';
+    }
+
+    /**
+     * An identifier as a file name: one that cannot leave the folder or name another file.
+     *
+     * @param  string  $id  The identifier.
+     *
+     * @throws RuntimeException When it holds a character a file name here cannot.
+     */
+    private static function safe(string $id): string
+    {
+        if (preg_match('/\A[A-Za-z0-9_-]+\z/', $id) !== 1) {
+            throw new RuntimeException("The identifier '{$id}' cannot name a stored file.");
+        }
+
+        return $id;
+    }
+
+    /**
+     * Read a JSON file, or null when it does not exist.
+     *
+     * @param  string  $path  The file.
+     * @return array<string, mixed>|null
+     *
+     * @throws RuntimeException When the file is not a JSON object.
+     */
+    private function read(string $path): ?array
+    {
+        $json = $this->disk->get($path);
+        if ($json === null) {
+            return null;
+        }
+
+        try {
+            $data = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException $jsonException) {
+            throw new RuntimeException("The stored file '{$path}' is not valid JSON.", previous: $jsonException);
+        }
+
+        if (! is_array($data)) {
+            throw new RuntimeException("The stored file '{$path}' is not a JSON object.");
+        }
+
+        /** @var array<string, mixed> $data */
+        return $data;
+    }
+
+    /**
+     * Write a JSON file.
+     *
+     * @param  string  $path  The file.
+     * @param  array<string, mixed>  $data  Its contents.
+     *
+     * @throws RuntimeException When the disk refuses the write.
+     */
+    private function write(string $path, array $data): void
+    {
+        if (! $this->disk->put($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))) {
+            throw new RuntimeException("The file '{$path}' could not be written.");
+        }
+    }
+
+    /**
+     * A text value of a stored object.
+     *
+     * @param  array<mixed>  $data  The object.
+     * @param  string  $key  The key.
+     *
+     * @throws RuntimeException When it is missing or not text.
+     */
+    private static function string(array $data, string $key): string
+    {
+        $value = $data[$key] ?? null;
+        if (! is_string($value)) {
+            throw new RuntimeException("A stored file is missing its '{$key}'.");
+        }
+
+        return $value;
+    }
+}

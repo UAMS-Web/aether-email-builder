@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder;
 use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Statamic\Actions\Action;
@@ -16,7 +17,10 @@ use Statamic\Facades\Permission;
 use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
 use Statamic\Tags\Tags;
+use UAMSWeb\Aether\EmailBuilder\Actions\ApproveCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\ConfigBrandResolver;
@@ -31,6 +35,7 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\GenericRules;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupSettings;
 use UAMSWeb\Aether\EmailBuilder\Tags\Campaigns;
@@ -77,13 +82,17 @@ class ServiceProvider extends AddonServiceProvider
     ];
 
     /**
-     * The entry actions: opening a campaign's preview page, and mailing it as a test.
+     * The entry actions: opening a campaign's preview page, mailing it as a test, approving or
+     * rejecting it, and sending it.
      *
      * @var list<class-string<Action>>
      */
     protected $actions = [
         PreviewCampaign::class,
         SendTestEmail::class,
+        ApproveCampaign::class,
+        RejectCampaign::class,
+        SendCampaign::class,
     ];
 
     /**
@@ -161,6 +170,16 @@ class ServiceProvider extends AddonServiceProvider
         // Read the approved senders once
         $this->app->singleton(Senders::class, fn (): Senders => Senders::fromConfig(config('aether-email-builder.sending.senders')));
 
+        // Keep approvals and frozen sends on the configured disk
+        $this->app->singleton(static function (): SendStore {
+            $disk = config('aether-email-builder.sending.disk', 'local');
+            if (! is_string($disk) || $disk === '') {
+                throw new InvalidArgumentException('The `aether-email-builder.sending.disk` config must name a filesystem disk.');
+            }
+
+            return new SendStore(Storage::disk($disk));
+        });
+
         // Hand frozen sends to the configured dispatcher, unless the host binds its own
         $this->app->bindIf(CampaignDispatcher::class, fn (Application $app): CampaignDispatcher => self::dispatcher($app));
 
@@ -182,12 +201,18 @@ class ServiceProvider extends AddonServiceProvider
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
 
-        // Offer the test-send permission on the role editor, apart from viewing a campaign
+        // Offer the test-send, approval and send permissions on the role editor, apart from viewing a campaign
         Permission::extend(static function (): void {
             Permission::group('aether_email_builder', __('Email Builder'), static function (): void {
                 Permission::register(SendTestEmail::PERMISSION)
                     ->label(__('Send campaign test emails'))
                     ->description(__('Mail a campaign, as saved, to a few addresses as a test.'));
+                Permission::register(ApproveCampaign::PERMISSION)
+                    ->label(__('Approve campaigns'))
+                    ->description(__('Approve or reject a campaign someone else wrote; nobody approves their own.'));
+                Permission::register(SendCampaign::PERMISSION)
+                    ->label(__('Send campaigns'))
+                    ->description(__('Send an approved campaign to its lists.'));
             });
         });
 
