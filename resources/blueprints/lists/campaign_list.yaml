@@ -32,3 +32,9 @@ tabs:
                 - numeric
                 - min:0
                 - max:100
+          -
+            handle: complaint_rate_reviewed
+            field:
+              type: toggle
+              display: 'Complaint rate reviewed'
+              instructions: "A rate over the limit blocks sending to the list until someone reviews the complaints in Sendy and turns this on. Entering a new rate turns it off again."

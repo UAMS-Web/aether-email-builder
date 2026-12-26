@@ -28,6 +28,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
+use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\Sending\ApprovalStatus;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
@@ -181,6 +182,21 @@ beforeEach(function (): void {
     ]);
     app()->forgetInstance(Senders::class);
     app()->instance(SendStore::class, new SendStore(sendingDisk()));
+
+    // Let the sender's domain pass the sender authentication rule without DNS
+    config(['aether-email-builder.sending.dkim_selectors' => ['example.org' => ['s1']]]);
+    app()->instance(DnsResolver::class, new class implements DnsResolver
+    {
+        public function txt(string $host): array
+        {
+            return match ($host) {
+                'example.org' => ['v=spf1 ~all'],
+                '_dmarc.example.org' => ['v=DMARC1; p=none'],
+                's1._domainkey.example.org' => ['v=DKIM1; p=MIGf'],
+                default => [],
+            };
+        }
+    });
     app()->instance(CampaignDispatcher::class, new LogDispatcher(new NullLogger));
 });
 

@@ -14,6 +14,7 @@
 # `nosniff` is the value of the `X-Content-Type-Options` HTTP header the campaign preview sends, a name that cannot be reworded (aether-email-builder#17).
 # `endsection` is the Blade directive that closes a section of the campaign preview page, a name that cannot be reworded (aether-email-builder#17).
 # `Sendy` is the sending service whose unsubscribe placeholder the campaign footer defaults to, a name that cannot be reworded (aether-email-builder#17).
+# `DMARC` and `domainkey` name the DNS records the sender authentication rule looks up (`_dmarc.` and `._domainkey.`), names that cannot be reworded (aether-email-builder#18).
 absint
 ABSPATH
 acfcdt
@@ -135,10 +136,12 @@ dialable
 Disambiguator
 Disjointness
 dlopen
+DMARC
 DOAU
 docaptions
 docblocks
 dofeed
+domainkey
 doublecheck
 driftingly
 dtaxonomy

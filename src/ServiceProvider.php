@@ -16,6 +16,7 @@ use Statamic\Auth\User;
 use Statamic\Entries\Collection as EntryCollection;
 use Statamic\Entries\Entry;
 use Statamic\Events\EntrySaved;
+use Statamic\Events\EntrySaving;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Permission;
@@ -37,6 +38,9 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Dns\SystemDnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
@@ -176,6 +180,9 @@ class ServiceProvider extends AddonServiceProvider
         // Read the approved senders once
         $this->app->singleton(Senders::class, fn (): Senders => Senders::fromConfig(config('aether-email-builder.sending.senders')));
 
+        // Look up sending domains' DNS records through PHP's resolver, unless the host binds its own
+        $this->app->bindIf(DnsResolver::class, SystemDnsResolver::class);
+
         // Keep approvals and frozen sends on the configured disk
         $this->app->singleton(static function (): SendStore {
             $disk = config('aether-email-builder.sending.disk', 'local');
@@ -226,6 +233,11 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon(): void
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
+
+        // Turn a list's complaint review off when a new rate is entered without it
+        Event::listen(EntrySaving::class, static function (EntrySaving $event): void {
+            CampaignLists::resetReviewOnNewRate($event->entry);
+        });
 
         // Remember everyone who saves a campaign, so none of them can review it
         Event::listen(EntrySaved::class, static function (EntrySaved $event): void {

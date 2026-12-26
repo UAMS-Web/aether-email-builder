@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Lists;
 
+use Statamic\Entries\Collection as EntryCollection;
 use Statamic\Entries\Entry;
 use Statamic\Facades\Entry as Entries;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
@@ -43,10 +44,60 @@ final class CampaignLists
      */
     public static function namedBy(Entry $campaign): array
     {
-        $ids = $campaign->value(self::CAMPAIGN_FIELD);
-        $ids = is_array($ids) ? $ids : (is_string($ids) ? [$ids] : []);
+        return self::idsIn($campaign->value(self::CAMPAIGN_FIELD));
+    }
+
+    /**
+     * The registry entry identifiers a `lists` field value holds, once each, in its order.
+     *
+     * @param  mixed  $value  The field's value.
+     * @return list<string>
+     */
+    public static function idsIn(mixed $value): array
+    {
+        $ids = is_array($value) ? $value : (is_string($value) ? [$value] : []);
 
         return array_values(array_unique(array_filter($ids, static fn (mixed $id): bool => is_string($id) && $id !== '')));
+    }
+
+    /**
+     * A complaint rate as a number, so `1` and `1.0` read the same, or null when there is none.
+     *
+     * @param  mixed  $value  The stored value.
+     */
+    private static function rate(mixed $value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
+    }
+
+    /**
+     * An entry's value of a field as it was loaded, before this save.
+     *
+     * @param  Entry  $entry  The entry.
+     * @param  string  $field  The field handle.
+     */
+    private static function original(Entry $entry, string $field): mixed
+    {
+        $original = $entry->getOriginal();
+
+        return is_array($original) ? data_get($original, 'data.'.$field, data_get($original, $field)) : null;
+    }
+
+    /**
+     * Turn a list's review off when a new complaint rate is entered without it.
+     *
+     * A review clears one rate; a later rate over the limit needs its own.
+     *
+     * @param  mixed  $entry  The entry being saved.
+     */
+    public static function resetReviewOnNewRate(mixed $entry): void
+    {
+        $collection = $entry instanceof Entry ? $entry->collection() : null;
+        if ($entry instanceof Entry && $collection instanceof EntryCollection && $collection->handle() === ServiceProvider::listCollection()
+            && self::rate($entry->get('last_complaint_rate')) !== self::rate(self::original($entry, 'last_complaint_rate'))
+            && ! $entry->isDirty('complaint_rate_reviewed')) {
+            $entry->set('complaint_rate_reviewed', false);
+        }
     }
 
     /**
@@ -68,6 +119,7 @@ final class CampaignLists
             is_string($sendyId) ? trim($sendyId) : '',
             is_string($site) ? $site : '',
             is_numeric($rate) ? (float) $rate : null,
+            $entry->value('complaint_rate_reviewed') === true,
         );
     }
 }
