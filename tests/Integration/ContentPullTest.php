@@ -2,16 +2,23 @@
 
 declare(strict_types=1);
 
+use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
+use Statamic\Auth\File\User as UserObject;
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Site;
+use Statamic\Facades\User;
 use Statamic\Fields\Field;
 use Statamic\Sites\Site as SendingSite;
 use Statamic\Testing\Concerns\PreventsSavingStacheItemsToDisk;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mime\Email;
+use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentItem;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSelection;
@@ -361,3 +368,69 @@ it('counts a content set’s headings in the heading order', function (?string $
     'headed' => ['Latest news'],
     'with no heading' => [null],
 ]);
+
+it('mails a test carrying what the news, people and events sets list, with the dark-mode styles', function (): void {
+    config(['mail.default' => 'array']);
+    foreach (['email_news' => 'Clinic opens', 'email_people' => 'Dr. Rivera', 'email_events' => 'Health fair'] as $set => $title) {
+        app(ContentSources::class)->register($set, new readonly class($title) implements ContentSource
+        {
+            public function __construct(private string $title) {}
+
+            public function available(): bool
+            {
+                return true;
+            }
+
+            public function fields(): array
+            {
+                return [];
+            }
+
+            public function select(array $values, SendingSite $site): ContentSelection
+            {
+                return new ContentSelection([new ContentItem($this->title, 'https://example.org/item', 'About '.$this->title.'.')]);
+            }
+        });
+    }
+
+    $campaign = pulledCampaign();
+    $campaign->data([
+        'title' => 'Spring',
+        'subject' => 'Spring news',
+        'email_builder' => array_map(
+            fn (string $set): array => ['type' => 'set', 'attrs' => ['id' => $set, 'values' => ['type' => $set, 'heading' => "Heading of {$set}", 'limit' => 3]]],
+            ContentSources::SETS,
+        ),
+    ]);
+    $user = User::make();
+    if (! $user instanceof UserObject) {
+        throw new RuntimeException('Statamic made no user.');
+    }
+
+    $user->id('aeb-sets-sender');
+    $user->makeSuper();
+
+    test()->actingAs($user);
+
+    (new SendTestEmail)->run(collect([$campaign]), ['recipients' => 'reader@example.test']);
+
+    $transport = Mail::mailer('array')->getSymfonyTransport();
+    if (! $transport instanceof ArrayTransport) {
+        throw new RuntimeException('The array mailer is not configured.');
+    }
+
+    $sent = $transport->messages()->first();
+    $email = $sent instanceof SentMessage ? $sent->getOriginalMessage() : null;
+    if (! $email instanceof Email) {
+        throw new RuntimeException('No email was sent.');
+    }
+
+    foreach (['Heading of email_news', 'Clinic opens', 'Heading of email_people', 'Dr. Rivera', 'Heading of email_events', 'Health fair'] as $shown) {
+        expect((string) $email->getHtmlBody())->toContain($shown)
+            ->and((string) $email->getTextBody())->toContain($shown);
+    }
+
+    expect((string) $email->getHtmlBody())
+        ->toContain('<meta name="color-scheme" content="light dark">')
+        ->toContain('@media (prefers-color-scheme: dark)');
+});
