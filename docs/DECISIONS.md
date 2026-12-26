@@ -296,4 +296,14 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Rejected.** The host registering the collection through a provider, ruled out on #93. Writing `content/collections/<handle>.yaml` when the add-on boots, which changes the site's content on every install and is the fallback the ruling kept only for an add-on that cannot ship one.
 
-**Residual.** The list collection (`list_collection`) is still created by the site. The shipped collection has no route, so live preview stays off until the site gives it one. Saving its settings the first time writes the site's file without Statamic's collection-created events, since the collection already exists. The Control Panel cannot create a collection of that handle; the site replaces the shipped one by saving its settings or adding the file. Deleting it deletes its entries, and the shipped collection then returns, empty.
+**Residual.** The list collection (`list_collection`) is still created by the site (shipped since #94). The shipped collection has no route, so live preview stays off until the site gives it one. Saving its settings the first time writes the site's file without Statamic's collection-created events, since the collection already exists. The Control Panel cannot create a collection of that handle; the site replaces the shipped one by saving its settings or adding the file. Deleting it deletes its entries, and the shipped collection then returns, empty.
+
+## 2026-12-26: The add-on ships the list collection the same way as the campaign collection (#94)
+
+**Decision.** The list collection (`list_collection`) is shipped by the same wrapper as the campaign collection: it exists, in every site and with no route, whenever the site has none of that handle, and a site's own collection of that handle wins. Both shipped collections are titled from their handles in headline case.
+
+**Why.** The add-on already owns the list blueprint and the sending behavior that reads the lists, so it owns the collection that holds them, and a fresh site needs no setup step before a campaign can pick a list.
+
+**Rejected.** The site keeping to create the list collection: two rules for two collections, and a step repeated on every site.
+
+**Residual.** The residuals recorded for the campaign collection on #93 apply to the list collection too. A site benefits only after a release and a lock update in the host.

@@ -45,38 +45,41 @@ function memoryCollection(string $handle, ?string $title = null): CollectionObje
  * A site repository holding the given collections in memory, and writing nothing.
  *
  * @param  array<string, CollectionObject>  $collections  The site's own collections, by handle.
+ * @param  bool  $keyed  Whether its lists are keyed by handle, as a repository other than Statamic's may give them.
  */
-function siteCollections(array $collections): CollectionRepository
+function siteCollections(array $collections, bool $keyed = false): CollectionRepository
 {
-    return new readonly class($collections) implements CollectionRepository
+    return new readonly class($collections, $keyed) implements CollectionRepository
     {
         /**
          * The one list of collections handed out, as a repository that caches it hands out the same one.
          *
-         * @var IlluminateCollection<int, CollectionObject>
+         * @var IlluminateCollection<array-key, CollectionObject>
          */
         private IlluminateCollection $list;
 
         /**
          * The one list of handles handed out.
          *
-         * @var IlluminateCollection<int, string>
+         * @var IlluminateCollection<array-key, string>
          */
         private IlluminateCollection $handleList;
 
         /**
          * @param  array<string, CollectionObject>  $collections  The site's own collections, by handle.
+         * @param  bool  $keyed  Whether its lists are keyed by handle.
          */
-        public function __construct(private array $collections)
+        public function __construct(private array $collections, bool $keyed)
         {
-            $this->list = collect(array_values($collections));
-            $this->handleList = collect(array_keys($collections));
+            $handles = array_keys($collections);
+            $this->list = collect($keyed ? $collections : array_values($collections));
+            $this->handleList = collect($keyed ? array_combine($handles, $handles) : $handles);
         }
 
         /**
-         * The collections indexed from 0, as Statamic's own repository gives them.
+         * The collections, indexed from 0 as Statamic's own repository gives them unless keyed.
          *
-         * @return IlluminateCollection<int, CollectionObject>
+         * @return IlluminateCollection<array-key, CollectionObject>
          */
         public function all(): IlluminateCollection
         {
@@ -121,9 +124,9 @@ function siteCollections(array $collections): CollectionRepository
         }
 
         /**
-         * The handles indexed from 0, as Statamic's own repository gives them.
+         * The handles, indexed from 0 as Statamic's own repository gives them unless keyed.
          *
-         * @return IlluminateCollection<int, string>
+         * @return IlluminateCollection<array-key, string>
          */
         public function handles(): IlluminateCollection
         {
@@ -157,7 +160,7 @@ function siteCollections(array $collections): CollectionRepository
  */
 function shippedOver(array $collections): ShippedCollections
 {
-    return new ShippedCollections(siteCollections($collections), ServiceProvider::campaignCollection(...), ServiceProvider::defineCampaignCollection(...));
+    return new ShippedCollections(siteCollections($collections), ServiceProvider::shippedCollections(...));
 }
 
 /**
@@ -231,23 +234,27 @@ it('keeps the site own collection of the campaign handle in place of the shipped
     expect($repository->findByHandle('campaigns'))->toBe($own)
         ->and($repository->find('campaigns'))->toBe($own)
         ->and($repository->findOrFail('campaigns'))->toBe($own)
-        ->and($repository->all()->all())->toBe([$own])
-        ->and($repository->handles()->all())->toBe(['campaigns']);
+        ->and($repository->all()->all())->toBe([$own, $repository->findByHandle('campaign_lists')])
+        ->and($repository->handles()->all())->toBe(['campaigns', 'campaign_lists']);
 });
 
-it('adds the shipped collection beside the other collections of the site', function (): void {
+it('adds the shipped collections beside the other collections of the site', function (): void {
     $pages = memoryCollection('pages');
     $repository = shippedOver(['pages' => $pages]);
     $shipped = $repository->findByHandle('campaigns');
+    $lists = $repository->findByHandle('campaign_lists');
     $made = $repository->make('events');
 
     expect($shipped instanceof CollectionObject ? $shipped->title() : null)->toBe('Campaigns')
         ->and($repository->findByHandle('campaigns'))->toBe($shipped)
         ->and($repository->findByHandle('pages'))->toBe($pages)
         ->and($repository->findByHandle('events'))->toBeNull()
-        ->and($repository->all()->all())->toBe([$pages, $shipped])
-        ->and($repository->handles()->all())->toBe(['pages', 'campaigns'])
+        ->and($lists instanceof CollectionObject ? $lists->title() : null)->toBe('Campaign Lists')
+        ->and($repository->findByHandle('campaign_lists'))->toBe($lists)
+        ->and($repository->all()->all())->toBe([$pages, $shipped, $lists])
+        ->and($repository->handles()->all())->toBe(['pages', 'campaigns', 'campaign_lists'])
         ->and($repository->handleExists('campaigns'))->toBeTrue()
+        ->and($repository->handleExists('campaign_lists'))->toBeTrue()
         ->and($repository->handleExists('events'))->toBeFalse()
         ->and($repository->whereStructured()->all())->toBe([])
         ->and($repository->findByMount('aeb-mount'))->toBe($pages)
@@ -292,11 +299,12 @@ it('lets a test mock the collection facade', function (): void {
 
 it('leaves the lists the site repository hands out as they were', function (): void {
     $site = siteCollections(['pages' => memoryCollection('pages')]);
-    $repository = new ShippedCollections($site, ServiceProvider::campaignCollection(...), ServiceProvider::defineCampaignCollection(...));
+    $repository = new ShippedCollections($site, ServiceProvider::shippedCollections(...));
     $repository->all();
     $repository->handles();
 
     expect($site->all()->count())->toBe(1)
+        ->and($repository->all()->count())->toBe(3)
         ->and($site->handles()->all())->toBe(['pages']);
 });
 
@@ -306,4 +314,58 @@ it('hands out the collections and their handles indexed from 0, as Statamic read
     expect(array_is_list($handles))->toBeTrue()
         ->and($handles[0] ?? null)->toBeString()
         ->and(array_is_list(Collection::all()->all()))->toBeTrue();
+});
+
+it('gives a site with no list collection one, with the list blueprint', function (): void {
+    $lists = Collection::findByHandle('campaign_lists');
+    if (! $lists instanceof CollectionObject) {
+        throw new RuntimeException('There is no list collection.');
+    }
+
+    $blueprint = $lists->entryBlueprint();
+    if (! $blueprint instanceof StatamicBlueprint) {
+        throw new RuntimeException('The list collection has no blueprint.');
+    }
+
+    expect(Collection::handleExists('campaign_lists'))->toBeTrue()
+        ->and($lists->title())->toBe('Campaign Lists')
+        ->and($blueprint->fields()->all()->keys()->all())->toContain('title', 'sendy_list_id', 'last_complaint_rate', 'complaint_rate_reviewed');
+});
+
+it('ships the list collection under the configured handle', function (): void {
+    config(['aether-email-builder.list_collection' => 'mailing_lists']);
+
+    expect(Collection::handleExists('mailing_lists'))->toBeTrue()
+        ->and(Collection::findByHandle('mailing_lists')?->handle())->toBe('mailing_lists')
+        ->and(Collection::findByHandle('campaign_lists'))->toBeNull();
+});
+
+it('keeps the site own collection of the list handle in place of the shipped one', function (): void {
+    $own = memoryCollection('campaign_lists', 'Our lists');
+    $repository = shippedOver(['campaign_lists' => $own]);
+    $campaigns = $repository->findByHandle('campaigns');
+
+    expect($repository->findByHandle('campaign_lists'))->toBe($own)
+        ->and($repository->all()->all())->toBe([$own, $campaigns])
+        ->and($repository->handles()->all())->toBe(['campaign_lists', 'campaigns']);
+});
+
+it('puts the shipped list collection in every site', function (): void {
+    config(['statamic.system.multisite' => true]);
+    Site::setSites([
+        'en' => ['name' => 'English', 'url' => '/', 'locale' => 'en_US'],
+        'fr' => ['name' => 'French', 'url' => '/fr/', 'locale' => 'fr_FR'],
+    ]);
+    $lists = Collection::findByHandle('campaign_lists');
+    $sites = $lists instanceof CollectionObject ? $lists->sites() : null;
+
+    expect($sites instanceof IlluminateCollection ? $sites->all() : null)->toBe(['en', 'fr']);
+});
+
+it('indexes the lists from 0 even when the site repository keys them by handle', function (): void {
+    $pages = memoryCollection('pages');
+    $repository = new ShippedCollections(siteCollections(['pages' => $pages], keyed: true), ServiceProvider::shippedCollections(...));
+
+    expect($repository->handles()->all())->toBe(['pages', 'campaigns', 'campaign_lists'])
+        ->and($repository->all()->all())->toBe([$pages, $repository->findByHandle('campaigns'), $repository->findByHandle('campaign_lists')]);
 });

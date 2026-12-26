@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder;
 
+use Closure;
 use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Mail\Mailer;
@@ -11,6 +12,7 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Collection as IlluminateCollection;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Statamic\Actions\Action;
@@ -160,8 +162,8 @@ class ServiceProvider extends AddonServiceProvider
     #[\Override]
     public function register(): void
     {
-        // Ship the campaign collection, unless the site has its own of that handle
-        $this->app->extend(CollectionRepository::class, static fn (CollectionRepository $repository): CollectionRepository => new ShippedCollections($repository, self::campaignCollection(...), self::defineCampaignCollection(...)));
+        // Ship the campaign and list collections, unless the site has its own of a handle
+        $this->app->extend(CollectionRepository::class, static fn (CollectionRepository $repository): CollectionRepository => new ShippedCollections($repository, self::shippedCollections(...)));
 
         // Share one set registry and one template registry
         $this->app->singleton(EmailSets::class);
@@ -407,13 +409,29 @@ class ServiceProvider extends AddonServiceProvider
     }
 
     /**
-     * Set up the campaign collection the add-on ships: in every site, with no route, titled from its handle.
+     * The collections the add-on ships, the campaign and list collections, each with its set-up, by handle.
      *
-     * @param  CollectionContract  $collection  The collection, made with the campaign collection's handle.
+     * @return array<string, Closure(CollectionContract): CollectionContract>
      */
-    public static function defineCampaignCollection(CollectionContract $collection): CollectionContract
+    public static function shippedCollections(): array
+    {
+        return [
+            self::campaignCollection() => self::defineShippedCollection(...),
+            self::listCollection() => self::defineShippedCollection(...),
+        ];
+    }
+
+    /**
+     * Set up a collection the add-on ships: in every site, with no route, titled from its handle in
+     * headline case, so `campaign_lists` reads Campaign Lists.
+     *
+     * @param  CollectionContract  $collection  The collection, made with its handle.
+     */
+    public static function defineShippedCollection(CollectionContract $collection): CollectionContract
     {
         if ($collection instanceof EntryCollection) {
+            $handle = $collection->handle();
+            $collection->title(Str::headline(is_string($handle) ? $handle : ''));
             $sites = Site::all();
             $collection->sites($sites instanceof IlluminateCollection ? $sites->keys()->all() : []);
         }
