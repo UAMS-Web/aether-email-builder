@@ -197,6 +197,15 @@ return [
         // A campaign picks one by handle; no free-form from address is offered.
         'senders' => [],
 
+        // The DKIM selectors each sending domain signs with, which the sender authentication
+        // preflight rule checks for a key, such as ['example.org' => ['s1', 's2']]. A sender's
+        // domain with no selector here cannot pass the rule.
+        'dkim_selectors' => [],
+
+        // The highest complaint rate, in percent, a list's last send may have had before a
+        // campaign to it is blocked pending review.
+        'complaint_rate_limit' => 0.3,
+
     ],
 
 ];

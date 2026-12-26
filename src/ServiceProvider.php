@@ -7,9 +7,11 @@ namespace UAMSWeb\Aether\EmailBuilder;
 use DateTimeZone;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Event;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Statamic\Actions\Action;
+use Statamic\Events\EntrySaving;
 use Statamic\Facades\Blueprint;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Permission;
@@ -27,6 +29,9 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendyDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Dns\SystemDnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
@@ -161,6 +166,9 @@ class ServiceProvider extends AddonServiceProvider
         // Read the approved senders once
         $this->app->singleton(Senders::class, fn (): Senders => Senders::fromConfig(config('aether-email-builder.sending.senders')));
 
+        // Look up sending domains' DNS records through PHP's resolver, unless the host binds its own
+        $this->app->bindIf(DnsResolver::class, SystemDnsResolver::class);
+
         // Hand frozen sends to the configured dispatcher, unless the host binds its own
         $this->app->bindIf(CampaignDispatcher::class, fn (Application $app): CampaignDispatcher => self::dispatcher($app));
 
@@ -181,6 +189,11 @@ class ServiceProvider extends AddonServiceProvider
     public function bootAddon(): void
     {
         $templates = $this->app->make(EmailTemplateRegistry::class);
+
+        // Turn a list's complaint review off when a new rate is entered without it
+        Event::listen(EntrySaving::class, static function (EntrySaving $event): void {
+            CampaignLists::resetReviewOnNewRate($event->entry);
+        });
 
         // Offer the test-send permission on the role editor, apart from viewing a campaign
         Permission::extend(static function (): void {
