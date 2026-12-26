@@ -10,6 +10,7 @@ use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Dns\SystemDnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Rules\ComplaintRate;
@@ -183,15 +184,27 @@ it('blocks a sender whose domain lacks a record, naming it, and clears once it i
     'DKIM' => ['s1._domainkey.example.org', "The sender's domain, example.org, publishes no DKIM key at s1._domainkey.example.org. Ask whoever runs its DNS to add the key the sending service gives."],
 ]);
 
-it('reads only a record that starts with its tag, and a DKIM record only with a key', function (): void {
-    useDns([
-        'example.org' => ['some text v=spf1 inside'],
-        '_dmarc.example.org' => ['v=DMARC1; p=none'],
-        's1._domainkey.example.org' => ['v=DKIM1; k=rsa; p='],
-    ]);
+it('reads a record by its tag as each RFC writes it', function (array $records, array $messages): void {
+    $dns = passingDns();
+    foreach ($records as $host => $texts) {
+        $dns[(string) $host] = array_values(array_filter((array) $texts, is_string(...)));
+    }
 
-    expect(ruleMessages(rulesCampaign(), SenderAuthentication::ID))->toHaveCount(2);
-});
+    useDns($dns);
+
+    expect(ruleMessages(rulesCampaign(), SenderAuthentication::ID))->toBe($messages);
+})->with([
+    'SPF tag not first' => [['example.org' => ['some text v=spf1 inside']], ["The sender's domain, example.org, publishes no SPF record. Ask whoever runs its DNS to add one that includes the sending service."]],
+    'SPF version run on' => [['example.org' => ['v=spf10 -all']], ["The sender's domain, example.org, publishes no SPF record. Ask whoever runs its DNS to add one that includes the sending service."]],
+    'SPF alone, any case' => [['example.org' => ['V=SPF1']], []],
+    'two SPF records' => [['example.org' => ['v=spf1 include:a.example.org ~all', 'v=spf1 include:b.example.org ~all']], ["The sender's domain, example.org, publishes 2 SPF records, and receivers treat more than one as none. Ask whoever runs its DNS to merge them into one."]],
+    'DMARC in lower case' => [['_dmarc.example.org' => ['v=dmarc1; p=none']], ["The sender's domain, example.org, publishes no DMARC record at _dmarc.example.org. Ask whoever runs its DNS to add one."]],
+    'DMARC with spaces' => [['_dmarc.example.org' => ['v = DMARC1; p=reject']], []],
+    'two DMARC records' => [['_dmarc.example.org' => ['v=DMARC1; p=none', 'v=DMARC1; p=reject']], ["The sender's domain, example.org, publishes 2 DMARC records at _dmarc.example.org, and receivers treat more than one as none. Ask whoever runs its DNS to merge them into one."]],
+    'DKIM key revoked' => [['s1._domainkey.example.org' => ['v=DKIM1; k=rsa; p=']], ["The sender's domain, example.org, publishes no DKIM key at s1._domainkey.example.org. Ask whoever runs its DNS to add the key the sending service gives."]],
+    'DKIM key with spaces' => [['s1._domainkey.example.org' => ['v=DKIM1; k=rsa; p = MIGf']], []],
+    'DKIM tag only inside another' => [['s1._domainkey.example.org' => ['v=DKIM1; n=see p=MIGf']], ["The sender's domain, example.org, publishes no DKIM key at s1._domainkey.example.org. Ask whoever runs its DNS to add the key the sending service gives."]],
+]);
 
 it('blocks a sender whose domain has no DKIM selector configured', function (): void {
     config(['aether-email-builder.sending.dkim_selectors' => []]);
@@ -200,10 +213,52 @@ it('blocks a sender whose domain has no DKIM selector configured', function (): 
     expect(ruleMessages(rulesCampaign(), SenderAuthentication::ID))->toBe(['No DKIM selector is configured for example.org, so its DKIM key cannot be checked. Add the selector the sending service signs with to the `sending.dkim_selectors` config.']);
 });
 
-it('blocks when a lookup fails rather than passing an unchecked domain', function (): void {
-    useDns([...passingDns(), '_dmarc.example.org' => new RuntimeException("The DNS lookup of '_dmarc.example.org' failed.")]);
+it('blocks when a lookup fails rather than passing an unchecked domain, still reporting the other records', function (): void {
+    $records = passingDns();
+    unset($records['example.org']);
+    $resolver = useDns([...$records, '_dmarc.example.org' => new RuntimeException("The DNS lookup of '_dmarc.example.org' failed.")]);
+    $campaign = rulesCampaign();
 
-    expect(ruleMessages(rulesCampaign(), SenderAuthentication::ID))->toBe(["The sender's domain, example.org, could not be checked: The DNS lookup of '_dmarc.example.org' failed. Try again shortly."]);
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toBe([
+        "The sender's domain, example.org, publishes no SPF record. Ask whoever runs its DNS to add one that includes the sending service.",
+        "The sender's domain, example.org, could not be checked: The DNS lookup of '_dmarc.example.org' failed. Try again shortly.",
+    ]);
+
+    // A failed lookup is never kept, so the next check asks again
+    $resolver->records = passingDns();
+    Cache::forget('aether-email-builder:dns-txt:example.org');
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toBe([]);
+});
+
+it('keeps an answer with no records for a minute, and one with records for ten', function (): void {
+    $records = passingDns();
+    unset($records['_dmarc.example.org']);
+    $resolver = useDns($records);
+    $campaign = rulesCampaign();
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toHaveCount(1);
+
+    $resolver->records = passingDns();
+    $this->travel(59)->seconds();
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toHaveCount(1);
+
+    $this->travel(2)->seconds();
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toBe([]);
+
+    $resolver->records = [];
+    $this->travel(538)->seconds();
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toBe([]);
+
+    // The SPF and DKIM answers were kept from the first check, the DMARC one from 61 seconds later
+    $this->travel(2)->seconds();
+    expect(ruleMessages($campaign, SenderAuthentication::ID))->toHaveCount(2);
+});
+
+it('joins the parts of a long TXT record and skips a record with no text', function (): void {
+    expect(SystemDnsResolver::texts([
+        ['host' => 'example.org', 'type' => 'TXT', 'txt' => 'v=spf1 ~all', 'entries' => ['v=spf1 ', '~all']],
+        ['host' => 'example.org', 'type' => 'TXT', 'txt' => 'only txt'],
+        ['host' => 'example.org', 'type' => 'TXT'],
+    ]))->toBe(['v=spf1 ~all', 'only txt']);
 });
 
 it('looks each host up once across checks, and not at all for a campaign with no sender', function (): void {
@@ -269,6 +324,19 @@ it('turns a list’s review off when a new rate is saved without it, and keeps i
     EntrySaving::dispatch($list);
     expect($list->get('complaint_rate_reviewed'))->toBeTrue();
 });
+
+it('reads a rate saved in another form as the same rate', function (mixed $stored, float $saved): void {
+    $list = rulesList('aeb-list-whole', ['last_complaint_rate' => $stored, 'complaint_rate_reviewed' => true]);
+    $list->syncOriginal();
+    $list->set('last_complaint_rate', $saved);
+    $list->set('title', 'Renamed');
+    EntrySaving::dispatch($list);
+
+    expect($list->get('complaint_rate_reviewed'))->toBeTrue();
+})->with([
+    'a whole number as a float' => [1, 1.0],
+    'text as a number' => ['0.5', 0.5],
+]);
 
 it('leaves a campaign’s fields alone when a campaign is saved', function (): void {
     $campaign = rulesCampaign(['last_complaint_rate' => 1, 'complaint_rate_reviewed' => true]);

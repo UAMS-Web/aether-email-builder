@@ -61,6 +61,29 @@ final class CampaignLists
     }
 
     /**
+     * A complaint rate as a number, so `1` and `1.0` read the same, or null when there is none.
+     *
+     * @param  mixed  $value  The stored value.
+     */
+    private static function rate(mixed $value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
+    }
+
+    /**
+     * An entry's value of a field as it was loaded, before this save.
+     *
+     * @param  Entry  $entry  The entry.
+     * @param  string  $field  The field handle.
+     */
+    private static function original(Entry $entry, string $field): mixed
+    {
+        $original = $entry->getOriginal();
+
+        return is_array($original) ? data_get($original, 'data.'.$field, data_get($original, $field)) : null;
+    }
+
+    /**
      * Turn a list's review off when a new complaint rate is entered without it.
      *
      * A review clears one rate; a later rate over the limit needs its own.
@@ -71,7 +94,8 @@ final class CampaignLists
     {
         $collection = $entry instanceof Entry ? $entry->collection() : null;
         if ($entry instanceof Entry && $collection instanceof EntryCollection && $collection->handle() === ServiceProvider::listCollection()
-            && $entry->isDirty('last_complaint_rate') && ! $entry->isDirty('complaint_rate_reviewed')) {
+            && self::rate($entry->get('last_complaint_rate')) !== self::rate(self::original($entry, 'last_complaint_rate'))
+            && ! $entry->isDirty('complaint_rate_reviewed')) {
             $entry->set('complaint_rate_reviewed', false);
         }
     }

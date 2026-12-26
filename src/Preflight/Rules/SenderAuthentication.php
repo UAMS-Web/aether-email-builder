@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
+use UAMSWeb\Aether\EmailBuilder\Dns\DnsLookupFailed;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
@@ -41,6 +42,26 @@ final readonly class SenderAuthentication implements PreflightRule
     private const int CACHE_SECONDS = 600;
 
     /**
+     * How long an answer with no records is kept, in seconds.
+     */
+    private const int EMPTY_CACHE_SECONDS = 60;
+
+    /**
+     * An SPF record: `v=spf1` alone or before a space (RFC 7208, section 4.5).
+     */
+    private const string SPF = '/\Av=spf1(?:\s|\z)/i';
+
+    /**
+     * A DMARC record: `v=DMARC1` first, in that case, with optional space around `=` (RFC 7489, section 6.4).
+     */
+    private const string DMARC = '/\Av\s*=\s*DMARC1\s*(?:;|\z)/';
+
+    /**
+     * A DKIM record with a key: a non-empty `p=` tag, with optional space around `=` (RFC 6376, section 3.2).
+     */
+    private const string DKIM_KEY = '/(?:\A|;)\s*p\s*=\s*[A-Za-z0-9+\/]/';
+
+    /**
      * The rule.
      *
      * @param  DnsResolver  $dns  Looks up TXT records.
@@ -67,52 +88,88 @@ final readonly class SenderAuthentication implements PreflightRule
 
         $domain = strtolower(substr($sender->email, (int) strrpos($sender->email, '@') + 1));
         $findings = [];
-        try {
-            if (! $this->has($domain, 'v=spf1')) {
-                $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes no SPF record. Ask whoever runs its DNS to add one that includes the sending service.", self::AUTHORITY);
-            }
 
-            if (! $this->has('_dmarc.'.$domain, 'v=DMARC1')) {
-                $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes no DMARC record at _dmarc.{$domain}. Ask whoever runs its DNS to add one.", self::AUTHORITY);
+        // SPF and DMARC: exactly one record, since receivers treat two as an error or as none
+        $checks = [
+            [$domain, self::SPF, 'SPF', '', ' that includes the sending service'],
+            ['_dmarc.'.$domain, self::DMARC, 'DMARC', " at _dmarc.{$domain}", ''],
+        ];
+        foreach ($checks as [$host, $pattern, $kind, $at, $including]) {
+            $count = $this->count($host, $pattern, $domain, $findings);
+            if ($count === 0) {
+                $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes no {$kind} record{$at}. Ask whoever runs its DNS to add one{$including}.", self::AUTHORITY);
+            } elseif ($count > 1) {
+                $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes {$count} {$kind} records{$at}, and receivers treat more than one as none. Ask whoever runs its DNS to merge them into one.", self::AUTHORITY);
             }
+        }
 
-            $selectors = $this->dkimSelectors[$domain] ?? [];
-            if ($selectors === []) {
-                $findings[] = Finding::blocker(self::ID, "No DKIM selector is configured for {$domain}, so its DKIM key cannot be checked. Add the selector the sending service signs with to the `sending.dkim_selectors` config.", self::AUTHORITY);
-            }
+        // DKIM: a key at each selector the sending service signs with
+        $selectors = $this->dkimSelectors[$domain] ?? [];
+        if ($selectors === []) {
+            $findings[] = Finding::blocker(self::ID, "No DKIM selector is configured for {$domain}, so its DKIM key cannot be checked. Add the selector the sending service signs with to the `sending.dkim_selectors` config.", self::AUTHORITY);
+        }
 
-            foreach ($selectors as $selector) {
-                if (! $this->has("{$selector}._domainkey.{$domain}", 'p=')) {
-                    $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes no DKIM key at {$selector}._domainkey.{$domain}. Ask whoever runs its DNS to add the key the sending service gives.", self::AUTHORITY);
-                }
+        foreach ($selectors as $selector) {
+            $host = "{$selector}._domainkey.{$domain}";
+            if ($this->count($host, self::DKIM_KEY, $domain, $findings) === 0) {
+                $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, publishes no DKIM key at {$host}. Ask whoever runs its DNS to add the key the sending service gives.", self::AUTHORITY);
             }
-        } catch (RuntimeException $runtimeException) {
-            return [Finding::blocker(self::ID, "The sender's domain, {$domain}, could not be checked: {$runtimeException->getMessage()} Try again shortly.", self::AUTHORITY)];
         }
 
         return $findings;
     }
 
     /**
-     * Whether a host has a TXT record that starts with a tag, or for a DKIM key holds it.
+     * How many of a host's TXT records match a pattern, or null when the lookup failed.
+     *
+     * A failed lookup adds a finding naming the host, so the other checks still report.
      *
      * @param  string  $host  The host.
-     * @param  string  $tag  The tag, such as `v=spf1`.
-     *
-     * @throws RuntimeException When the lookup fails.
+     * @param  string  $pattern  The pattern a record must match.
+     * @param  string  $domain  The sender's domain, for the message.
+     * @param  list<Finding>  $findings  The findings so far.
      */
-    private function has(string $host, string $tag): bool
+    private function count(string $host, string $pattern, string $domain, array &$findings): ?int
     {
-        /** @var list<string> $records */
-        $records = Cache::remember('aether-email-builder:dns-txt:'.$host, self::CACHE_SECONDS, fn (): array => $this->dns->txt($host));
-        foreach ($records as $record) {
-            $record = ltrim($record);
-            $found = $tag === 'p=' ? preg_match('/(?:\A|;)\s*p=[A-Za-z0-9+\/=]+/', $record) === 1 : stripos($record, $tag) === 0;
-            if ($found) {
-                return true;
-            }
+        try {
+            $records = $this->records($host);
+        } catch (DnsLookupFailed $dnsLookupFailed) {
+            $findings[] = Finding::blocker(self::ID, "The sender's domain, {$domain}, could not be checked: {$dnsLookupFailed->getMessage()} Try again shortly.", self::AUTHORITY);
+
+            return null;
         }
 
-        return false;
+        return count(array_filter($records, static fn (string $record): bool => preg_match($pattern, trim($record)) === 1));
+    }
+
+    /**
+     * A host's TXT records, kept for ten minutes, or for one minute when there are none.
+     *
+     * The shorter time lets a record just published be seen on the next check soon after.
+     *
+     * @param  string  $host  The host.
+     * @return list<string>
+     *
+     * @throws DnsLookupFailed When the lookup fails, which is never kept.
+     */
+    private function records(string $host): array
+    {
+        $key = 'aether-email-builder:dns-txt:'.$host;
+        $cached = Cache::get($key);
+        if (is_array($cached)) {
+            return array_values(array_filter($cached, is_string(...)));
+        }
+
+        try {
+            $records = $this->dns->txt($host);
+        } catch (DnsLookupFailed $dnsLookupFailed) {
+            throw $dnsLookupFailed;
+        } catch (RuntimeException $runtimeException) {
+            throw new DnsLookupFailed($runtimeException->getMessage(), 0, $runtimeException);
+        }
+
+        Cache::put($key, $records, $records === [] ? self::EMPTY_CACHE_SECONDS : self::CACHE_SECONDS);
+
+        return $records;
     }
 }

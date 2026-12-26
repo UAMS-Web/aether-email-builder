@@ -17,7 +17,7 @@ interface DnsResolver
      * @param  string  $host  The host name.
      * @return list<string> The records, empty when the host has none.
      *
-     * @throws RuntimeException When the lookup itself fails, which is not the same as no records.
+     * @throws RuntimeException When the lookup itself fails, which is not the same as no records; `DnsLookupFailed` where the resolver can say so.
      */
     public function txt(string $host): array;
 }

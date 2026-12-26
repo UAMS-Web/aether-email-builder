@@ -229,3 +229,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Filling every tag with its fallback before handing the campaign to Sendy: every recipient would be greeted as `there`. Requiring a host to map every tag: a tag such as `site_name` has one value for the whole send and needs no Sendy field.
 
 **Residual.** Sendy adds the unsubscribe headers itself and its API sets none, so a test cannot show that a Sendy send carries `List-Unsubscribe` and `List-Unsubscribe-Post`; only a real send can.
+
+## 2026-12-25: The health-privacy sending rules belong to the host's rule pack, not the add-on (#18)
+
+**Decision.** The add-on ships the dispatcher seam, the `campaign_lists` registry, freezing on dispatch, approval with no self-approve, the sender DNS check, the complaint-rate block and aggregate-only tracking by default. It exposes each list's registry entry (with any field a host adds to the list blueprint, such as `provenance` or `authorization_basis`) and the campaign entry to rule packs. The patient-derived list without an `authorization_basis`, the purpose-versus-provenance cross-check, the 164.514(f) fundraising opt-out and blocking per-recipient tracking on patient-facing templates are rules in the host's pack (`UAMS-Web/uams-statamic#2418`).
+
+**Why.** #12 placed one organization's policy in a pack the host owns, so the add-on stays usable by any sender; these four rules encode UAMS's HIPAA policy.
+
+**Rejected.** Building the four rules in the add-on: it would put one organization's health-privacy policy into a general add-on and contradict #12.
+
+**Residual.** Whether Sendy adds `List-Unsubscribe` and `List-Unsubscribe-Post` is checked on a real install in #81.
