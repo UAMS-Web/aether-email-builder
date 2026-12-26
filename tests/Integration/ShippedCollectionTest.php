@@ -53,14 +53,14 @@ function siteCollections(array $collections): CollectionRepository
         /**
          * The one list of collections handed out, as a repository that caches it hands out the same one.
          *
-         * @var IlluminateCollection<string, CollectionObject>
+         * @var IlluminateCollection<int, CollectionObject>
          */
         private IlluminateCollection $list;
 
         /**
          * The one list of handles handed out.
          *
-         * @var IlluminateCollection<string, string>
+         * @var IlluminateCollection<int, string>
          */
         private IlluminateCollection $handleList;
 
@@ -69,13 +69,14 @@ function siteCollections(array $collections): CollectionRepository
          */
         public function __construct(private array $collections)
         {
-            $handles = array_keys($collections);
-            $this->list = collect($collections);
-            $this->handleList = collect(array_combine($handles, $handles));
+            $this->list = collect(array_values($collections));
+            $this->handleList = collect(array_keys($collections));
         }
 
         /**
-         * @return IlluminateCollection<string, CollectionObject>
+         * The collections indexed from 0, as Statamic's own repository gives them.
+         *
+         * @return IlluminateCollection<int, CollectionObject>
          */
         public function all(): IlluminateCollection
         {
@@ -120,9 +121,9 @@ function siteCollections(array $collections): CollectionRepository
         }
 
         /**
-         * The handles keyed by handle, as Statamic's own repository gives them.
+         * The handles indexed from 0, as Statamic's own repository gives them.
          *
-         * @return IlluminateCollection<string, string>
+         * @return IlluminateCollection<int, string>
          */
         public function handles(): IlluminateCollection
         {
@@ -179,7 +180,7 @@ it('gives a site with no campaign collection one, titled Campaigns', function ()
     expect($repository)->toBeInstanceOf(ShippedCollections::class)
         ->and(Collection::handleExists('campaigns'))->toBeTrue()
         ->and(Collection::handles()->all())->toContain('campaigns')
-        ->and(Collection::all()->keys()->all())->toContain('campaigns')
+        ->and(Collection::all()->contains($campaigns))->toBeTrue()
         ->and($campaigns->title())->toBe('Campaigns')
         ->and(Collection::findOrFail('campaigns'))->toBe($campaigns)
         ->and(Collection::find('campaigns'))->toBe($campaigns);
@@ -230,8 +231,8 @@ it('keeps the site own collection of the campaign handle in place of the shipped
     expect($repository->findByHandle('campaigns'))->toBe($own)
         ->and($repository->find('campaigns'))->toBe($own)
         ->and($repository->findOrFail('campaigns'))->toBe($own)
-        ->and($repository->all()->all())->toBe(['campaigns' => $own])
-        ->and($repository->handles()->all())->toBe(['campaigns' => 'campaigns']);
+        ->and($repository->all()->all())->toBe([$own])
+        ->and($repository->handles()->all())->toBe(['campaigns']);
 });
 
 it('adds the shipped collection beside the other collections of the site', function (): void {
@@ -244,8 +245,8 @@ it('adds the shipped collection beside the other collections of the site', funct
         ->and($repository->findByHandle('campaigns'))->toBe($shipped)
         ->and($repository->findByHandle('pages'))->toBe($pages)
         ->and($repository->findByHandle('events'))->toBeNull()
-        ->and($repository->all()->all())->toBe(['pages' => $pages, 'campaigns' => $shipped])
-        ->and($repository->handles()->all())->toBe(['pages' => 'pages', 'campaigns' => 'campaigns'])
+        ->and($repository->all()->all())->toBe([$pages, $shipped])
+        ->and($repository->handles()->all())->toBe(['pages', 'campaigns'])
         ->and($repository->handleExists('campaigns'))->toBeTrue()
         ->and($repository->handleExists('events'))->toBeFalse()
         ->and($repository->whereStructured()->all())->toBe([])
@@ -295,6 +296,14 @@ it('leaves the lists the site repository hands out as they were', function (): v
     $repository->all();
     $repository->handles();
 
-    expect($site->all()->keys()->all())->toBe(['pages'])
-        ->and($site->handles()->all())->toBe(['pages' => 'pages']);
+    expect($site->all()->count())->toBe(1)
+        ->and($site->handles()->all())->toBe(['pages']);
+});
+
+it('hands out the collections and their handles indexed from 0, as Statamic reads them', function (): void {
+    $handles = Collection::handles()->all();
+
+    expect(array_is_list($handles))->toBeTrue()
+        ->and($handles[0] ?? null)->toBeString()
+        ->and(array_is_list(Collection::all()->all()))->toBeTrue();
 });

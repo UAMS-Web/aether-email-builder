@@ -55,8 +55,9 @@ class ShippedCollections implements CollectionRepository
         $all = $this->inner->all();
         $shipped = $this->shippedUnlessSiteHasOne();
 
-        // Add to a copy, so a list the site's repository keeps is not changed
-        return $shipped instanceof Collection ? (clone $all)->put(($this->handle)(), $shipped) : $all;
+        // Add to a copy, so a list the site's repository keeps is not changed; Statamic's lists are
+        // indexed from 0, and a reader takes the first with [0]
+        return $shipped instanceof Collection ? $all->concat([$shipped])->values() : $all;
     }
 
     /**
@@ -132,8 +133,8 @@ class ShippedCollections implements CollectionRepository
         $handles = $this->inner->handles();
         $handle = ($this->handle)();
 
-        // Key the added handle by itself, as Statamic keys the handles it gives
-        return $handles->contains($handle) ? $handles : (clone $handles)->put($handle, $handle);
+        // Add to a copy indexed from 0, as Statamic's own list is; its entries fieldtype reads [0]
+        return $handles->contains($handle) ? $handles : $handles->concat([$handle])->values();
     }
 
     /**
