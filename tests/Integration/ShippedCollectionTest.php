@@ -51,16 +51,35 @@ function siteCollections(array $collections): CollectionRepository
     return new readonly class($collections) implements CollectionRepository
     {
         /**
+         * The one list of collections handed out, as a repository that caches it hands out the same one.
+         *
+         * @var IlluminateCollection<string, CollectionObject>
+         */
+        private IlluminateCollection $list;
+
+        /**
+         * The one list of handles handed out.
+         *
+         * @var IlluminateCollection<string, string>
+         */
+        private IlluminateCollection $handleList;
+
+        /**
          * @param  array<string, CollectionObject>  $collections  The site's own collections, by handle.
          */
-        public function __construct(private array $collections) {}
+        public function __construct(private array $collections)
+        {
+            $handles = array_keys($collections);
+            $this->list = collect($collections);
+            $this->handleList = collect(array_combine($handles, $handles));
+        }
 
         /**
          * @return IlluminateCollection<string, CollectionObject>
          */
         public function all(): IlluminateCollection
         {
-            return collect($this->collections);
+            return $this->list;
         }
 
         /**
@@ -101,11 +120,13 @@ function siteCollections(array $collections): CollectionRepository
         }
 
         /**
-         * @return IlluminateCollection<int, string>
+         * The handles keyed by handle, as Statamic's own repository gives them.
+         *
+         * @return IlluminateCollection<string, string>
          */
         public function handles(): IlluminateCollection
         {
-            return collect(array_keys($this->collections));
+            return $this->handleList;
         }
 
         public function handleExists(string $handle): bool
@@ -210,7 +231,7 @@ it('keeps the site own collection of the campaign handle in place of the shipped
         ->and($repository->find('campaigns'))->toBe($own)
         ->and($repository->findOrFail('campaigns'))->toBe($own)
         ->and($repository->all()->all())->toBe(['campaigns' => $own])
-        ->and($repository->handles()->all())->toBe(['campaigns']);
+        ->and($repository->handles()->all())->toBe(['campaigns' => 'campaigns']);
 });
 
 it('adds the shipped collection beside the other collections of the site', function (): void {
@@ -224,7 +245,7 @@ it('adds the shipped collection beside the other collections of the site', funct
         ->and($repository->findByHandle('pages'))->toBe($pages)
         ->and($repository->findByHandle('events'))->toBeNull()
         ->and($repository->all()->all())->toBe(['pages' => $pages, 'campaigns' => $shipped])
-        ->and($repository->handles()->all())->toBe(['pages', 'campaigns'])
+        ->and($repository->handles()->all())->toBe(['pages' => 'pages', 'campaigns' => 'campaigns'])
         ->and($repository->handleExists('campaigns'))->toBeTrue()
         ->and($repository->handleExists('events'))->toBeFalse()
         ->and($repository->whereStructured()->all())->toBe([])
@@ -260,4 +281,20 @@ it('puts the shipped collection in every site', function (): void {
 
 it('lists no entries of the shipped collection before any is saved', function (): void {
     expect(Entry::whereCollection('campaigns')->all())->toBe([]);
+});
+
+it('lets a test mock the collection facade', function (): void {
+    Collection::shouldReceive('handles')->once()->andReturn(collect(['aeb-mocked']));
+
+    expect(Collection::handles()->all())->toBe(['aeb-mocked']);
+});
+
+it('leaves the lists the site repository hands out as they were', function (): void {
+    $site = siteCollections(['pages' => memoryCollection('pages')]);
+    $repository = new ShippedCollections($site, ServiceProvider::campaignCollection(...), ServiceProvider::defineCampaignCollection(...));
+    $repository->all();
+    $repository->handles();
+
+    expect($site->all()->keys()->all())->toBe(['pages'])
+        ->and($site->handles()->all())->toBe(['pages' => 'pages']);
 });

@@ -18,8 +18,11 @@ use Statamic\Exceptions\CollectionNotFoundException;
  * collection of that handle keeps it: every read asks the site's repository first. Anything else,
  * such as saving, deleting and the preview targets, goes to the site's repository unchanged, so
  * saving the shipped collection writes it into the site, which then owns it.
+ *
+ * It is not final, because a facade mock is made from the class the facade resolves to, and a
+ * site's tests that mock the `Collection` facade would fail on a final class.
  */
-final class ShippedCollections implements CollectionRepository
+class ShippedCollections implements CollectionRepository
 {
     /**
      * The shipped collection by handle, each made on first use.
@@ -52,7 +55,8 @@ final class ShippedCollections implements CollectionRepository
         $all = $this->inner->all();
         $shipped = $this->shippedUnlessSiteHasOne();
 
-        return $shipped instanceof Collection ? $all->put(($this->handle)(), $shipped) : $all;
+        // Add to a copy, so a list the site's repository keeps is not changed
+        return $shipped instanceof Collection ? (clone $all)->put(($this->handle)(), $shipped) : $all;
     }
 
     /**
@@ -126,8 +130,10 @@ final class ShippedCollections implements CollectionRepository
     public function handles(): IlluminateCollection
     {
         $handles = $this->inner->handles();
+        $handle = ($this->handle)();
 
-        return $handles->contains(($this->handle)()) ? $handles : $handles->concat([($this->handle)()])->values();
+        // Key the added handle by itself, as Statamic keys the handles it gives
+        return $handles->contains($handle) ? $handles : (clone $handles)->put($handle, $handle);
     }
 
     /**
