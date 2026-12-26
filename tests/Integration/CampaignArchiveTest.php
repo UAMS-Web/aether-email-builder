@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
 use Statamic\Entries\Entry as EntryObject;
@@ -9,6 +13,8 @@ use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Site;
+use Statamic\Http\Middleware\AddViewPaths;
+use Statamic\Http\Middleware\Localize;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedEmail;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedSend;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivePages;
@@ -235,7 +241,7 @@ it('points a web version link at the page, and evaluates no template syntax in t
     archiveSend($campaign);
     $url = 'http://localhost/email-archive/'.archiveId($campaign);
 
-    $html = (string) test()->get('/email-archive/'.archiveId($campaign).'/')->assertOk()->getContent();
+    $html = (string) test()->get('/email-archive/'.archiveId($campaign))->assertOk()->getContent();
 
     expect($html)->toMatch('#<a[^>]*href="'.preg_quote($url, '#').'"[^>]*>Read online</a>#')
         ->toContain('{{ config:app:key }}')
@@ -257,6 +263,42 @@ it('takes a relative site’s address from the app’s URL, not from the request
 
     test()->get('http://evil.test'.$path)->assertNotFound();
     test()->get('http://localhost'.$path)->assertOk();
+});
+
+it('writes no link where the site serves no web route', function (): void {
+    config(['statamic.routes.enabled' => false]);
+
+    expect(ArchivePages::enabled())->toBeFalse();
+});
+
+it('serves the page in the site’s own locale and views, as its other pages are', function (): void {
+    foreach (['aether-email-builder.archive', 'aether-email-builder.archive.site'] as $name) {
+        $route = Route::getRoutes()->getByName($name) ?? throw new RuntimeException("There is no route {$name}.");
+
+        expect($route->gatherMiddleware())->toContain(Localize::class, AddViewPaths::class);
+    }
+});
+
+it('records a send that went out though its page cannot be listed', function (): void {
+    $disk = Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/aeb-archive-'.uniqid('', true)]);
+    app()->instance(SendStore::class, new SendStore($disk, 'sends'));
+    $campaign = archiveCampaign();
+    $disk->put('sends/archive/'.archiveId($campaign).'.json', 'not json');
+    Log::shouldReceive('error')->once();
+
+    $send = archiveSend($campaign);
+
+    expect(app(SendStore::class)->record($send))->not->toBeNull();
+});
+
+it('answers at its address with a trailing slash', function (): void {
+    $campaign = archiveCampaign();
+    archiveSend($campaign);
+
+    // Handle the request directly, since the test client strips the slash
+    $response = app(Kernel::class)->handle(Request::create('http://localhost/email-archive/'.archiveId($campaign).'/'));
+
+    expect($response->getStatusCode())->toBe(200);
 });
 
 it('has no page for a campaign that is unsent, or only approved', function (): void {
