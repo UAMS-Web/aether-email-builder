@@ -75,7 +75,7 @@ final class SendCampaign extends CampaignAction
 
         return $refusals === []
             ? ($campaign instanceof Entry && CampaignSending::isOneOff($campaign)
-                ? __('This sends the campaign, as approved, to its :count pasted addresses, leaving out anyone who opted out of the site\'s email. It cannot be undone.', ['count' => count(app(CampaignSending::class)->recipients($campaign))])
+                ? __("This sends the campaign, as approved, to its :count pasted addresses, leaving out anyone who opted out of the site's email. It cannot be undone.", ['count' => count(app(CampaignSending::class)->recipients($campaign))])
                 : __('This sends the campaign, as approved, to its lists. It cannot be undone.'))
             : __('This campaign cannot be sent yet:').' '.implode(' ', $refusals);
     }

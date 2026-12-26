@@ -185,7 +185,7 @@ it('gives a one-off recipient a link that unsubscribes them from every list of t
         Http::assertSent(fn (SendyRequest $request): bool => str_ends_with($request->url(), '/unsubscribe') && $request->data() === ['email' => 'pat@example.org', 'list' => $list, 'boolean' => 'true']);
     }
 
-    $stored = implode('', array_map(static fn (string $file): string => $file.(string) oneOffDisk()->get($file), oneOffDisk()->allFiles()));
+    $stored = implode('', array_map(static fn (string $file): string => $file.oneOffDisk()->get($file), oneOffDisk()->allFiles()));
     expect(app(SendStore::class)->optedOut('default', 'pat@example.org'))->toBeTrue()
         ->and(oneOffDisk()->allFiles())->toBe(['aether-email-builder/opt-outs/default/'.hash('sha256', 'pat@example.org').'.json'])
         ->and($stored)->not->toContain('pat@');

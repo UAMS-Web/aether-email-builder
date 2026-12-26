@@ -63,7 +63,7 @@ final readonly class SendySuppression implements Suppression
         try {
             $statuses = $this->sendy->statuses(array_map(static fn (array $query): array => ['email' => $query['email'], 'list' => $query['list']], $queries));
         } catch (SendyException $sendyException) {
-            throw new RuntimeException('Sendy could not say whether every recipient may be sent to: '.$sendyException->getMessage());
+            throw new RuntimeException('Sendy could not say whether every recipient may be sent to: '.$sendyException->getMessage(), $sendyException->getCode(), $sendyException);
         }
 
         $dropped = [];

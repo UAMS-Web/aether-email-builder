@@ -503,6 +503,7 @@ it('voids the approval of a one-off campaign when its pasted addresses change', 
     $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
     sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
     sending()->approve($campaign, 'aeb-approver');
+
     $approved = sending()->status($campaign);
 
     sending()->setRecipients($campaign, "pat@example.org\nlee@example.org", 'aeb-author');
@@ -517,6 +518,7 @@ it('freezes a one-off send with its recipients and site, and holds a scheduled o
     $campaign = sendingCampaign($audience === 'addresses' ? ['audience' => 'addresses', 'lists' => [], 'send_at' => $sendAt] : ['send_at' => $sendAt]);
     sending()->setRecipients($campaign, 'Pat Doe <pat@example.org>', 'aeb-author');
     sending()->approve($campaign, 'aeb-approver');
+
     $id = sending()->send($campaign, 'aeb-sender');
     $record = frozenSend($id);
 
@@ -549,6 +551,7 @@ it('keeps a paste made after the send was frozen, and the paste of a send the qu
     $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
     sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
     sending()->approve($campaign, 'aeb-approver');
+
     $id = sending()->send($campaign, 'aeb-sender');
     sending()->setRecipients($campaign, 'lee@example.org', 'aeb-author');
     app(SendStore::class)->purgeRecipients($id);
@@ -558,6 +561,7 @@ it('keeps a paste made after the send was frozen, and the paste of a send the qu
     $refused = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
     sending()->setRecipients($refused, 'sam@example.org', 'aeb-author');
     sending()->approve($refused, 'aeb-approver');
+
     $bus = Mockery::mock(Bus::class);
     $bus->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down.'));
     app()->instance(Bus::class, $bus);
@@ -607,6 +611,7 @@ it('purges a one-off send’s addresses when its job fails, whatever it failed o
     $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
     sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
     sending()->approve($campaign, 'aeb-approver');
+
     $id = sending()->send($campaign, 'aeb-sender');
 
     new DispatchCampaignSend($id)->failed(new RuntimeException('The worker died.'));
