@@ -65,9 +65,9 @@ final class TableDnsResolver implements DnsResolver
 function passingDns(): array
 {
     return [
-        'example.org' => ['google-site-verification=abc', 'v=spf1 include:amazonses.com ~all'],
+        'example.org' => ['google-site-verification=abc', 'v=spf1 include:_spf.example.org ~all'],
         '_dmarc.example.org' => ['v=DMARC1; p=quarantine'],
-        's1._domainkey.example.org' => ['v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC'],
+        's1._domainkey.example.org' => ['v=DKIM1; k=rsa; p=MIGf'],
     ];
 }
 
@@ -282,12 +282,12 @@ it('leaves a campaign’s fields alone when a campaign is saved', function (): v
 it('refuses DKIM selectors and a complaint rate limit not shaped as the config file describes', function (Closure $read): void {
     expect($read)->toThrow(InvalidArgumentException::class);
 })->with([
-    'selectors not a map' => [fn () => GenericRules::dkimSelectors('s1')],
-    'no selectors for a domain' => [fn () => GenericRules::dkimSelectors(['example.org' => []])],
-    'a selector that is not a name' => [fn () => GenericRules::dkimSelectors(['example.org' => ['s1; drop']])],
-    'limit as text' => [fn () => GenericRules::complaintRateLimit('0.3')],
-    'limit over 100' => [fn () => GenericRules::complaintRateLimit(101)],
-    'limit below 0' => [fn () => GenericRules::complaintRateLimit(-1)],
+    'selectors not a map' => [fn (): array => GenericRules::dkimSelectors('s1')],
+    'no selectors for a domain' => [fn (): array => GenericRules::dkimSelectors(['example.org' => []])],
+    'a selector that is not a name' => [fn (): array => GenericRules::dkimSelectors(['example.org' => ['s1; drop']])],
+    'limit as text' => [fn (): float => GenericRules::complaintRateLimit('0.3')],
+    'limit over 100' => [fn (): float => GenericRules::complaintRateLimit(101)],
+    'limit below 0' => [fn (): float => GenericRules::complaintRateLimit(-1)],
 ]);
 
 it('reads DKIM selectors by lower-case domain', function (): void {

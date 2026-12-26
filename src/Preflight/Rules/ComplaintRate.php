@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
+use Statamic\Entries\Entry;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
@@ -46,7 +47,7 @@ final readonly class ComplaintRate implements PreflightRule
     public function check(PreflightCampaign $campaign): array
     {
         $entry = $campaign->entry;
-        if ($entry === null) {
+        if (! $entry instanceof Entry) {
             return [];
         }
 
