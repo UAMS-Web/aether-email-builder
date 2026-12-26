@@ -4,7 +4,7 @@ This is the companion #17 asks for. It describes what a campaign holds, what com
 
 ## Content model
 
-- **Collection.** Campaigns are entries of one collection, `campaigns` by default (`campaign_collection`). The site creates the collection; the add-on serves its blueprints.
+- **Collection.** Campaigns are entries of one collection, `campaigns` by default (`campaign_collection`). The add-on ships the collection, titled from its handle, in every site and with no route, unless the site has its own of that handle, which it then keeps; either way the add-on serves its blueprints (#93).
 - **One blueprint per template.** Each registered email template is a blueprint of the collection. Its fields are `title` (required, for the Control Panel), `subject` (required, the subject line), `preheader` (the preview text after the subject) and `email_builder` (the content).
 - **Content.** `email_builder` is an `aether_email_content` field: rich text with the template's email sets. A save holding a set the template does not allow is refused, naming the set. The rich text offers bold, italic, links and lists only.
 - **No raw HTML.** There is no set that takes HTML, and the campaign stores no compiled HTML. The rich text's HTML is written by the editor, never typed.

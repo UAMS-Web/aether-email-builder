@@ -29,7 +29,7 @@ A campaign is an entry in the campaign collection, written on one of a closed se
 The add-on sits between three neighbors, and leaves each its own job:
 
 - [`uams-web/aether-page-builder`](https://github.com/UAMS-Web/aether-page-builder) supplies the block registry and Bard field machinery the email sets are built on. The email sets live in a registry of this add-on's own, so a page never offers an email block and a campaign never offers a page block.
-- **The host site** owns the campaign collection, its brand values (through the `brand` config or its own `BrandResolver`), any policy-specific preflight rules, and its own templates and merge tags.
+- **The host site** may replace the campaign collection the add-on ships with its own, and owns its brand values (through the `brand` config or its own `BrandResolver`), any policy-specific preflight rules, and its own templates and merge tags.
 - **The sending service** (Sendy, or the host's mailer) owns the subscriber lists, suppression, bounces and the send itself. The add-on stores no subscriber address, and reaches a service only through a dispatcher.
 
 The wiki covers each part:

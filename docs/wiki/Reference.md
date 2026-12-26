@@ -4,7 +4,7 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 | --- | --- | --- | --- |
 | `email_blocks.disabled` | a list of email set handles | `[]` | Each listed set is not registered, so the Email Content field does not offer it. |
 | `email_blocks.image_container` | an asset container handle, or `null` | `null` | The container the image set picks from, in place of its image URL field. The image must be a JPEG, PNG or GIF. A JPEG or PNG is resized to the column width with a 2x source; a GIF is sent from the container's public URL. Since v0.2.0. |
-| `campaign_collection` | a collection handle | `campaigns` | The collection whose blueprints are the registered templates. |
+| `campaign_collection` | a collection handle | `campaigns` | The campaign collection, which the add-on ships unless the site has one of that handle; its blueprints are the registered templates. |
 | `templates` | templates by handle, each with `label`, `layout`, `sets` and an optional `profile` | `[]` | Each is registered beside the add-on's `newsletter` template. |
 | `brand.default`, `brand.sites.<handle>` | `logo_url`, `logo_alt`, `parent_name`, `parent_logo_url`, `postal_address` (text or a list of lines), `notices` (paragraphs by template profile) | `[]` | The sending site's header and footer values; a site's entry overrides the defaults. Ignored when the host binds its own `BrandResolver`. |
 | `unsubscribe_placeholder` | text | `[unsubscribe]` | The address of the footer's unsubscribe link, which the sending service replaces with each recipient's link. |
@@ -22,6 +22,10 @@ The add-on's settings and the field it adds. Set them in `config/aether-email-bu
 The page builder's `aether-page-builder.sets.disabled` list also turns off an email set it names, because the page builder's registry applies it to every instance, including the add-on's own.
 
 The email set handles are `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider`, `email_spacer`, `email_news`, `email_people` and `email_events`.
+
+## The campaign collection
+
+The add-on ships the campaign collection (`campaign_collection`, `campaigns` by default), so a site that requires the add-on can author and preview campaigns without creating one (since v0.3.0). It is titled from its handle (**Campaigns** by default), is in every site, has no route, and takes its blueprints from the email templates. It is a definition the add-on supplies, not a file in the site: its entries are saved under `content/collections/<handle>/` like any collection's, and nothing is written for the collection itself until someone saves its settings in the Control Panel, after which the site's own file is used. A site that already has a collection of that handle keeps its own, with its own route and settings; the add-on supplies only the blueprints. Statamic offers live preview only for a collection with a route, so give the collection one in your site to get the live preview targets.
 
 ## The Email Content field
 
