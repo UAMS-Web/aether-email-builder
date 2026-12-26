@@ -114,11 +114,11 @@ function sendingFields(): array
     return $fields;
 }
 
-it("serves the list blueprint as the list collection's, with a name, a Sendy list ID and a complaint rate beside Statamic's slug", function (): void {
+it("serves the list blueprint as the list collection's, with a name, a Sendy list ID, a complaint rate and its review beside Statamic's slug", function (): void {
     $blueprint = listBlueprint();
 
     expect($blueprint->handle())->toBe('campaign_list')
-        ->and(listFieldTypes($blueprint))->toBe(['title' => 'text', 'sendy_list_id' => 'text', 'last_complaint_rate' => 'float', 'slug' => 'slug'])
+        ->and(listFieldTypes($blueprint))->toBe(['title' => 'text', 'sendy_list_id' => 'text', 'last_complaint_rate' => 'float', 'complaint_rate_reviewed' => 'toggle', 'slug' => 'slug'])
         ->and(listFieldRules($blueprint, 'sendy_list_id'))->toContain('required');
 });
 

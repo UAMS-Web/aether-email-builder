@@ -206,6 +206,10 @@ return [
         // campaign to it is blocked pending review.
         'complaint_rate_limit' => 0.3,
 
+        // The filesystem disk that keeps each campaign's approval and each frozen send: the
+        // compiled message, the list IDs and the sender, never a recipient address.
+        'disk' => env('AETHER_EMAIL_BUILDER_SENDING_DISK', 'local'),
+
     ],
 
 ];

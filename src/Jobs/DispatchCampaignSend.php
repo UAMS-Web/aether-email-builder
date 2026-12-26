@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace UAMSWeb\Aether\EmailBuilder\Jobs;
+
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Queue\Attributes\Tries;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+
+/**
+ * Hands one frozen send to the dispatcher, once.
+ *
+ * It runs once and is never retried: a dispatch the service may have taken without confirming
+ * must be checked in the service by a person, not tried again, or the campaign could go out twice.
+ * A send whose outcome is already recorded is left alone for the same reason.
+ */
+#[Tries(1)]
+final class DispatchCampaignSend implements ShouldQueue
+{
+    use InteractsWithQueue;
+    use Queueable;
+
+    /**
+     * The job.
+     *
+     * @param  string  $sendId  The frozen send's identifier.
+     */
+    public function __construct(public readonly string $sendId) {}
+
+    /**
+     * Dispatch the send and record what the service answered.
+     *
+     * @param  SendStore  $store  Where the send is kept.
+     * @param  CampaignDispatcher  $dispatcher  The service's dispatcher.
+     */
+    public function handle(SendStore $store, CampaignDispatcher $dispatcher): void
+    {
+        // Hold the send while reading and marking it, so two runs of this job cannot both dispatch it
+        $lock = Cache::lock('aether-email-builder:send:'.$this->sendId, 600);
+        if (! $lock->get()) {
+            Log::warning('A campaign send was not dispatched: another run holds it.', ['send_record' => $this->sendId]);
+
+            return;
+        }
+
+        try {
+            $this->dispatchOnce($store, $dispatcher);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Record on the send why its job failed, when the failure was not the dispatcher's own.
+     *
+     * @param  Throwable  $exception  Why it failed.
+     */
+    public function failed(Throwable $exception): void
+    {
+        $store = app(SendStore::class);
+        $state = $store->outcome($this->sendId)['state'] ?? null;
+        if ($state === 'frozen' || $state === 'dispatching') {
+            $store->jobFailed($this->sendId, $exception);
+        }
+    }
+
+    /**
+     * Dispatch the send if nothing has yet, marking it first so a run that dies midway reads as uncertain.
+     *
+     * @param  SendStore  $store  Where the send is kept.
+     * @param  CampaignDispatcher  $dispatcher  The service's dispatcher.
+     */
+    private function dispatchOnce(SendStore $store, CampaignDispatcher $dispatcher): void
+    {
+        $outcome = $store->outcome($this->sendId);
+        $record = $store->record($this->sendId);
+        if (! $record instanceof SendRecord || ($outcome['state'] ?? null) !== 'frozen') {
+            Log::warning('A campaign send was not dispatched: it is missing or already has an outcome.', ['send_record' => $this->sendId, 'state' => $outcome['state'] ?? null]);
+
+            return;
+        }
+
+        $store->dispatching($this->sendId);
+
+        try {
+            $store->dispatched($this->sendId, $dispatcher->dispatch($record));
+        } catch (DispatchFailed $dispatchFailed) {
+            $store->failed($this->sendId, $dispatchFailed);
+            Log::error('A campaign send failed.', ['send_record' => $this->sendId, 'service' => $dispatchFailed->service, 'uncertain' => $dispatchFailed->uncertain, 'exception' => $dispatchFailed]);
+        }
+    }
+}
