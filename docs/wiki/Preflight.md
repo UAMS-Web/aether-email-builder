@@ -18,7 +18,7 @@ Rules that encode one organization's policy belong to the host, in a pack it own
 - the nondiscrimination notices a campaign must carry;
 - the provenance of the lists a campaign goes to.
 
-A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. The host adds them in its service provider's `boot()` method:
+A rule implements `PreflightRule`, returning a `Finding` for each problem; a pack implements `RulePack`. A rule reads the campaign through `PreflightCampaign`: its compiled parts, its entry (with any field the host adds to the campaign blueprints, such as a purpose), and `lists()`, the registry lists it goes to. Each list's `value()` reads a field of its registry entry, including one the host adds to the list blueprint, such as `provenance` or `authorization_basis`. The host adds its rules in its service provider's `boot()` method:
 
 ```php
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
@@ -36,10 +36,25 @@ final class NoPatientTemplateWithoutNotice implements PreflightRule
     }
 }
 
+final class NoPatientListWithoutAuthorization implements PreflightRule
+{
+    public function check(PreflightCampaign $campaign): array
+    {
+        $findings = [];
+        foreach ($campaign->lists() as $list) {
+            if ($list->value('provenance') === 'patient_derived' && $list->value('authorization_basis') === null) {
+                $findings[] = Finding::blocker('example.authorization_basis', "Record the authorization basis of the list {$list->title}.", '45 CFR 164.508');
+            }
+        }
+
+        return $findings;
+    }
+}
+
 // In the host's service provider
 public function boot(): void
 {
-    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice);
+    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice, new NoPatientListWithoutAuthorization);
 }
 ```
 
