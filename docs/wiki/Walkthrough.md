@@ -1,4 +1,4 @@
-By the end of this page you will have a campaign built from email blocks, compiled with your site's header and footer, checked by the preflight rules, shown on its preview page, and mailed to your own inbox as a test. Nothing goes to a list: the add-on does not send to one yet.
+By the end of this page you will have a campaign built from email blocks, compiled with your site's header and footer, checked by the preflight rules, shown on its preview page, and mailed to your own inbox as a test. Nothing goes to a list: sending a campaign to lists, after approval, is in [Dispatchers](Dispatchers.md).
 
 It assumes the add-on is installed (see [Installation (README)](https://github.com/UAMS-Web/aether-email-builder#installation)) in a Statamic 6.43.2 or later site where you can sign in to the Control Panel as a super user.
 
