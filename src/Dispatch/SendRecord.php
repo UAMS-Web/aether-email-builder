@@ -12,8 +12,8 @@ use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
  * A campaign frozen for sending: the compiled message, its audience, its sender, when to send it and how to track it.
  *
  * Freezing writes one after the preflight gate and approval, so a later edit to the campaign
- * cannot change what is sent. It holds the sending service's list identifiers, never a
- * recipient's address.
+ * cannot change what is sent. A list send holds the sending service's list identifiers, never a
+ * recipient's address; a one-off send holds its recipients instead.
  */
 final readonly class SendRecord
 {
@@ -28,8 +28,9 @@ final readonly class SendRecord
      * @param  DateTimeImmutable|null  $sendAt  When to send it, or null to send now.
      * @param  Tracking  $tracking  How opens and clicks are tracked.
      * @param  array<string, string>  $sharedValues  The values of the merge tags that are the same for every recipient, such as `site_name`, by handle.
+     * @param  list<Recipient>  $recipients  A one-off send's recipients, which a list send has none of.
      *
-     * @throws InvalidArgumentException When the identifier is empty, or the list has no identifier or an empty one.
+     * @throws InvalidArgumentException When the identifier is empty, a list identifier is empty, or the send has neither lists nor recipients.
      */
     public function __construct(
         public string $id,
@@ -40,13 +41,22 @@ final readonly class SendRecord
         public ?DateTimeImmutable $sendAt = null,
         public Tracking $tracking = Tracking::Aggregate,
         public array $sharedValues = [],
+        public array $recipients = [],
     ) {
         if (trim($id) === '') {
             throw new InvalidArgumentException('A send record needs an identifier.');
         }
 
-        if ($listIds === [] || in_array('', array_map(trim(...), $listIds), true)) {
-            throw new InvalidArgumentException("The send record '{$id}' needs at least one list, and no empty list identifier.");
+        if (($listIds === [] && $recipients === []) || in_array('', array_map(trim(...), $listIds), true)) {
+            throw new InvalidArgumentException("The send record '{$id}' needs at least one list or recipient, and no empty list identifier.");
         }
+    }
+
+    /**
+     * Whether this is a one-off send to its own recipients rather than a send to lists.
+     */
+    public function isOneOff(): bool
+    {
+        return $this->recipients !== [];
     }
 }
