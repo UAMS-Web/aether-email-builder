@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Actions;
 use Illuminate\Support\Collection;
 use Statamic\Entries\Entry;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
 
 /**
  * The entry action that rejects a campaign, with a reason its author reads.
@@ -64,6 +65,7 @@ final class RejectCampaign extends CampaignAction
      * @return string The message the Control Panel shows.
      *
      * @throws \InvalidArgumentException When the reason is blank.
+     * @throws SendRefused When the user has saved the campaign.
      */
     #[\Override]
     public function run($items, $values): string
