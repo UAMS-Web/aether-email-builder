@@ -8,6 +8,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\SiteUnsubscribeLinks;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Signup\InvalidLink;
 use UAMSWeb\Aether\EmailBuilder\Signup\PublicBrand;
 use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
@@ -32,12 +35,14 @@ final class SubscriberController extends PublicPageController
      * @param  SignupSettings  $settings  The signup settings.
      * @param  SignedLinks  $signed  Opens the signed links.
      * @param  SubscriberLinks  $links  Builds the signed links.
+     * @param  CampaignLists  $registry  The list registry, which a one-off send's link names.
      */
     public function __construct(
         PublicBrand $brands,
         private readonly SignupSettings $settings,
         private readonly SignedLinks $signed,
         private readonly SubscriberLinks $links,
+        private readonly CampaignLists $registry,
     ) {
         parent::__construct($brands);
     }
@@ -119,7 +124,7 @@ final class SubscriberController extends PublicPageController
 
         return $this->page('unsubscribe', $subscriber['site'], [
             'action' => $request->fullUrl(),
-            'lists' => $this->labels($subscriber['lists']),
+            'lists' => array_column($this->targets($subscriber['site'], $subscriber['lists']), 'label'),
         ]);
     }
 
@@ -137,7 +142,8 @@ final class SubscriberController extends PublicPageController
 
         // A list the link names that is no longer configured cannot be left, so say so rather
         // than report an unsubscribe that did not happen
-        $unknown = array_values(array_filter($subscriber['lists'], fn (string $handle): bool => ! $this->settings->hasList($handle)));
+        $targets = $this->targets($subscriber['site'], $subscriber['lists']);
+        $unknown = array_values(array_diff($subscriber['lists'], array_keys($targets)));
         if ($unknown !== []) {
             Log::error('An unsubscribe link names lists that are not in the signup settings.', ['site' => $subscriber['site'], 'lists' => $unknown]);
 
@@ -145,14 +151,14 @@ final class SubscriberController extends PublicPageController
         }
 
         try {
-            foreach ($subscriber['lists'] as $handle) {
-                $sendy->unsubscribe($subscriber['email'], $this->settings->lists[$handle]['id']);
+            foreach ($targets as $target) {
+                $sendy->unsubscribe($subscriber['email'], $target['id']);
             }
         } catch (SendyException $sendyException) {
             return $this->sendyFailed($subscriber['site'], $sendyException);
         }
 
-        $labels = $this->labels($subscriber['lists']);
+        $labels = array_column($targets, 'label');
 
         return $this->message($subscriber['site'], 'You are unsubscribed', [$labels === [] ? 'You will not receive these emails again.' : 'You will not receive '.implode(', ', $labels).' again.'], 200, [
             'url' => $this->links->preferences($subscriber['email'], $subscriber['site']),
@@ -209,14 +215,31 @@ final class SubscriberController extends PublicPageController
     }
 
     /**
-     * The labels of list handles, as the settings name them.
+     * The lists a link names that can still be left, with Sendy's identifier and label, by the name the link gives.
      *
-     * @param  list<string>  $lists  The list handles.
-     * @return list<string>
+     * A link names a list in the signup settings by its handle, or a list in the registry, as a
+     * one-off send's link does, by its entry with a prefix; a registry list must belong to the
+     * link's site. A name that resolves to neither is left out.
+     *
+     * @param  string  $site  The link's site.
+     * @param  list<string>  $lists  The lists the link names.
+     * @return array<string, array{id: string, label: string}>
      */
-    private function labels(array $lists): array
+    private function targets(string $site, array $lists): array
     {
-        return array_values(array_map(fn (string $handle): string => $this->settings->lists[$handle]['label'], array_filter($lists, $this->settings->hasList(...))));
+        $targets = [];
+        foreach ($lists as $name) {
+            if ($this->settings->hasList($name)) {
+                $targets[$name] = ['id' => $this->settings->lists[$name]['id'], 'label' => $this->settings->lists[$name]['label']];
+            } elseif (str_starts_with($name, SiteUnsubscribeLinks::REGISTRY_PREFIX)) {
+                $list = $this->registry->find(substr($name, strlen(SiteUnsubscribeLinks::REGISTRY_PREFIX)));
+                if ($list instanceof CampaignList && $list->site === $site && $list->sendyListId !== '') {
+                    $targets[$name] = ['id' => $list->sendyListId, 'label' => $list->title];
+                }
+            }
+        }
+
+        return $targets;
     }
 
     /**

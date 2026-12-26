@@ -177,7 +177,9 @@ return [
     'sending' => [
 
         // The dispatcher that hands a frozen send to the sending service: `sendy`, or `log`,
-        // which writes each send to the log and sends nothing. A host may bind its own
+        // which writes each send to the log and sends nothing. With `sendy`, a one-off send to
+        // pasted addresses goes through the site's own mailer instead, after each address is
+        // checked against every list of the campaign's site. A host may bind its own
         // `CampaignDispatcher` instead, which takes precedence over this.
         'dispatcher' => env('AETHER_EMAIL_BUILDER_DISPATCHER', 'sendy'),
 

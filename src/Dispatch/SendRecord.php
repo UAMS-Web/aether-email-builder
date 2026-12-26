@@ -29,6 +29,7 @@ final readonly class SendRecord
      * @param  Tracking  $tracking  How opens and clicks are tracked.
      * @param  array<string, string>  $sharedValues  The values of the merge tags that are the same for every recipient, such as `site_name`, by handle.
      * @param  list<Recipient>  $recipients  A one-off send's recipients, which a list send has none of.
+     * @param  string  $site  The handle of the site it is sent from, or empty when not known.
      *
      * @throws InvalidArgumentException When the identifier is empty, a list identifier is empty, or the send has both lists and recipients or neither.
      */
@@ -42,6 +43,7 @@ final readonly class SendRecord
         public Tracking $tracking = Tracking::Aggregate,
         public array $sharedValues = [],
         public array $recipients = [],
+        public string $site = '',
     ) {
         if (trim($id) === '') {
             throw new InvalidArgumentException('A send record needs an identifier.');
@@ -50,6 +52,18 @@ final readonly class SendRecord
         if (($listIds === []) === ($recipients === []) || in_array('', array_map(trim(...), $listIds), true)) {
             throw new InvalidArgumentException("The send record '{$id}' needs lists or recipients, not both, and no empty list identifier.");
         }
+    }
+
+    /**
+     * The same send to fewer of its recipients.
+     *
+     * @param  list<Recipient>  $recipients  The recipients left.
+     *
+     * @throws InvalidArgumentException When none are left.
+     */
+    public function withRecipients(array $recipients): self
+    {
+        return new self($this->id, $this->title, $this->message, $this->listIds, $this->sender, $this->sendAt, $this->tracking, $this->sharedValues, $recipients, $this->site);
     }
 
     /**

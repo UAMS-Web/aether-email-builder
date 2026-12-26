@@ -37,6 +37,24 @@ final class CampaignLists
     }
 
     /**
+     * Every published list of a site's registry, in the collection's order.
+     *
+     * @param  string  $site  The site's handle.
+     * @return list<CampaignList>
+     */
+    public function inSite(string $site): array
+    {
+        $lists = [];
+        foreach (Entries::whereCollection(ServiceProvider::listCollection()) as $entry) {
+            if ($entry instanceof Entry && $entry->published() && $entry->locale() === $site) {
+                $lists[] = self::fromEntry($entry);
+            }
+        }
+
+        return $lists;
+    }
+
+    /**
      * The registry entry identifiers a campaign names, in its order, whether or not each still exists.
      *
      * @param  Entry  $campaign  The campaign.

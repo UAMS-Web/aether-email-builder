@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Dispatch;
 
 use Illuminate\Contracts\Mail\Mailer;
 use InvalidArgumentException;
+use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
@@ -17,7 +18,8 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
  * Sends a one-off send through the site's own mailer: one message to each of its recipients.
  *
  * Each message is the frozen campaign filled with that recipient's values and their own
- * unsubscribe link, from the approved sender. The mailer tracks nothing, so a send is
+ * unsubscribe link, from the approved sender, once everyone who opted out, bounced or complained
+ * is dropped. The mailer tracks nothing, so a send is
  * aggregate-only whatever its tracking says. It sends at once; a scheduled send is held back
  * by the queue until its time, not here.
  */
@@ -30,12 +32,14 @@ final readonly class MailerDispatcher implements CampaignDispatcher
      * @param  MergeTagRegistry  $tags  Fills the merge tags for each recipient.
      * @param  UnsubscribeLinks  $unsubscribe  Gives each recipient their unsubscribe link.
      * @param  string  $unsubscribePlaceholder  The placeholder the compiler writes where the unsubscribe link goes.
+     * @param  Suppression  $suppression  Drops each recipient who opted out of, bounced from or complained about the site's email.
      */
     public function __construct(
         private Mailer $mailer,
         private MergeTagRegistry $tags,
         private UnsubscribeLinks $unsubscribe,
         private string $unsubscribePlaceholder,
+        private Suppression $suppression,
     ) {}
 
     /**
@@ -54,6 +58,21 @@ final readonly class MailerDispatcher implements CampaignDispatcher
         if (! $record->isOneOff()) {
             throw DispatchFailed::refused($this->service(), $record->id, 'the mailer sends a one-off send to its own recipients, and this send is to lists; the Sendy dispatcher sends those.');
         }
+
+        // Drop everyone who opted out, bounced or complained before anything is built; a check
+        // that cannot be made sends nothing rather than risk sending to them
+        try {
+            $kept = $this->suppression->keep($record->recipients, $record->site);
+        } catch (RuntimeException $runtimeException) {
+            throw DispatchFailed::refused($this->service(), $record->id, 'the recipients could not be checked against opt-outs, so nobody was sent to: '.$runtimeException->getMessage());
+        }
+
+        $suppressed = count($record->recipients) - count($kept);
+        if ($kept === []) {
+            throw DispatchFailed::refused($this->service(), $record->id, "every one of the {$suppressed} recipients has opted out, bounced or complained, so nobody was sent to.");
+        }
+
+        $record = $record->withRecipients($kept);
 
         // Build every message before sending any, so a campaign that cannot be filled sends nothing
         $messages = [];
@@ -97,7 +116,7 @@ final readonly class MailerDispatcher implements CampaignDispatcher
             throw DispatchFailed::refused($this->service(), $record->id, "the mail server refused every one of the {$rejected} recipients.");
         }
 
-        return new DispatchResult($this->service(), "mailer:{$record->id}", DispatchState::Sent, $sent, $rejected);
+        return new DispatchResult($this->service(), "mailer:{$record->id}", DispatchState::Sent, $sent, $rejected, $suppressed);
     }
 
     /**

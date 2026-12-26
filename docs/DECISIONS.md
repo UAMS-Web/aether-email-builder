@@ -239,3 +239,11 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Building the four rules in the add-on: it would put one organization's health-privacy policy into a general add-on and contradict #12.
 
 **Residual.** Whether Sendy adds `List-Unsubscribe` and `List-Unsubscribe-Post` is checked on a real install in #81.
+
+## 2026-12-25: A one-off send keeps its pasted addresses in the send store until dispatch, and checks and leaves every list of its site (#21)
+
+**Decision.** The addresses pasted for a one-off send are kept on the send disk, not on the campaign entry. The approval covers them, they are frozen with the send, and once the send is dispatched they are reduced to a count and a hash. Before the mailer sends, each address is checked against every registered list of the campaign's site, and one that is unsubscribed, bounced or complained on any of them is dropped and counted. The unsubscribe link in a one-off unsubscribes the address from all of that site's registered lists.
+
+**Why.** The campaign entry is kept in git, where an address would stay in the history for good. Checking every list of the site honors anyone who opted out of anything that site sends, and a one-off has no list of its own to leave.
+
+**Rejected.** Entering the addresses only at send time, which leaves them outside the approval, so the approver would not see who gets the email. Keeping them on the campaign entry, which puts them in git. One configured suppression list per site, which misses a person who left only one of the site's lists.

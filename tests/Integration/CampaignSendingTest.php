@@ -19,13 +19,16 @@ use Statamic\Facades\Entry;
 use Statamic\Facades\Permission;
 use Statamic\Facades\Site;
 use Statamic\Facades\User;
+use Statamic\Fields\Fields;
 use UAMSWeb\Aether\EmailBuilder\Actions\ApproveCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\SetCampaignRecipients;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
@@ -450,10 +453,14 @@ it('leaves a send marked as possibly sent when its run dies before the answer', 
         ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('dispatching');
 });
 
-it('stores no subscriber address: an approved, frozen and dispatched send holds only the sender’s', function (): void {
+it('stores no subscriber address once a send is dispatched: a list send never holds one, and a one-off keeps only their count and hash', function (bool $oneOff): void {
     $disk = sendingDisk();
     app()->instance(SendStore::class, new SendStore($disk));
-    $campaign = sendingCampaign();
+    $campaign = sendingCampaign($oneOff ? ['audience' => 'addresses', 'lists' => []] : []);
+    if ($oneOff) {
+        sending()->setRecipients($campaign, "Pat Doe <pat@example.org>\nlee@example.org", 'aeb-author');
+    }
+
     sending()->approve($campaign, 'aeb-approver');
     $id = sending()->send($campaign, 'aeb-sender');
 
@@ -463,9 +470,143 @@ it('stores no subscriber address: an approved, frozen and dispatched send holds 
         $addresses = [...$addresses, ...$found[0]];
     }
 
+    $stored = json_decode((string) $disk->get("aether-email-builder/sends/{$id}.json"), true);
     expect(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent'])
-        ->and($disk->allFiles())->toHaveCount(2)
-        ->and(array_values(array_unique($addresses)))->toBe(['news@example.org']);
+        ->and(array_values(array_unique($addresses)))->toBe(['news@example.org'])
+        ->and($disk->files('aether-email-builder/recipients'))->toBe([])
+        ->and(is_array($stored) ? $stored['recipients'] : null)->toBe($oneOff ? ['count' => 2, 'hash' => Recipient::hash([new Recipient('pat@example.org', 'Pat Doe'), new Recipient('lee@example.org')])] : []);
+})->with(['list send' => [false], 'one-off' => [true]]);
+
+it('keeps a one-off campaign’s pasted addresses in the send store, never on the campaign, and counts the paster as an editor', function (): void {
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+
+    expect(sending()->setRecipients($campaign, "Pat Doe <pat@example.org>\nlee@example.org, PAT@example.org", 'aeb-paster'))->toBe(2)
+        ->and(array_map(static fn (Recipient $recipient): string => $recipient->email, sending()->recipients($campaign)))->toBe(['pat@example.org', 'lee@example.org'])
+        ->and((string) json_encode($campaign->data()))->not->toContain('example.org')
+        ->and(app(SendStore::class)->contributors(campaignKey($campaign)))->toBe(['aeb-paster'])
+        ->and(fn (): int => sending()->setRecipients($campaign, 'nope', 'aeb-paster'))->toThrow(InvalidArgumentException::class, 'These are not email addresses: nope.')
+        ->and(sending()->recipients($campaign))->toHaveCount(2)
+        ->and(sending()->setRecipients($campaign, "  \n", 'aeb-paster'))->toBe(0)
+        ->and(sending()->recipients($campaign))->toBe([]);
+});
+
+it('refuses a one-off campaign with no pasted addresses, or one that still names lists', function (): void {
+    $campaign = sendingCampaign(['audience' => 'addresses']);
+
+    expect(sendRefusal(fn () => sending()->approve($campaign, 'aeb-approver'))->reasons)->toBe([
+        'A campaign sent to pasted addresses names no lists; clear the lists, or send it to lists.',
+        'Paste the addresses to send to.',
+    ]);
+});
+
+it('voids the approval of a one-off campaign when its pasted addresses change', function (): void {
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    sending()->approve($campaign, 'aeb-approver');
+    $approved = sending()->status($campaign);
+
+    sending()->setRecipients($campaign, "pat@example.org\nlee@example.org", 'aeb-author');
+
+    expect([$approved, sending()->status($campaign)])->toBe([ApprovalStatus::Approved, ApprovalStatus::Pending])
+        ->and(sendRefusal(fn (): string => sending()->send($campaign, 'aeb-sender'))->reasons)->toBe(['The campaign changed after it was approved, so it needs approving again.']);
+});
+
+it('freezes a one-off send with its recipients and site, and holds a scheduled one in the queue until its time', function (string $audience, ?string $sendAt, ?string $delay): void {
+    Queue::fake();
+    $campaign = sendingCampaign($audience === 'addresses' ? ['audience' => 'addresses', 'lists' => [], 'send_at' => $sendAt] : ['send_at' => $sendAt]);
+    sending()->setRecipients($campaign, 'Pat Doe <pat@example.org>', 'aeb-author');
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    $record = frozenSend($id);
+
+    expect([$record->isOneOff(), $record->site, array_map(static fn (Recipient $recipient): array => [$recipient->email, $recipient->name], $record->recipients)])
+        ->toBe($audience === 'addresses' ? [true, 'default', [['pat@example.org', 'Pat Doe']]] : [false, 'default', []]);
+    Queue::assertPushed(DispatchCampaignSend::class, fn (DispatchCampaignSend $job): bool => $job->sendId === $id
+        && ($job->delay instanceof DateTimeInterface ? $job->delay->format(DATE_ATOM) : $job->delay) === $delay);
+})->with([
+    'one-off now' => ['addresses', null, null],
+    'one-off scheduled' => ['addresses', '2099-01-01T09:07:00+00:00', '2099-01-01T09:07:00+00:00'],
+    'list send scheduled, which Sendy holds' => ['lists', '2099-01-01T09:05:00+00:00', null],
+]);
+
+it('keeps a paste made after the send was frozen, and the paste of a send the queue refused', function (): void {
+    Queue::fake();
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    sending()->setRecipients($campaign, 'lee@example.org', 'aeb-author');
+    app(SendStore::class)->purgeRecipients($id);
+
+    expect(array_map(static fn (Recipient $recipient): string => $recipient->email, sending()->recipients($campaign)))->toBe(['lee@example.org']);
+
+    $refused = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($refused, 'sam@example.org', 'aeb-author');
+    sending()->approve($refused, 'aeb-approver');
+    $bus = Mockery::mock(Bus::class);
+    $bus->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down.'));
+    app()->instance(Bus::class, $bus);
+
+    expect(fn (): string => sending()->send($refused, 'aeb-sender'))->toThrow(RuntimeException::class, 'The queue is down.')
+        ->and(array_map(static fn (Recipient $recipient): string => $recipient->email, sending()->recipients($refused)))->toBe(['sam@example.org'])
+        ->and(sending()->status($refused))->toBe(ApprovalStatus::Approved);
+});
+
+it('purges a one-off send’s addresses when its job fails, whatever it failed on', function (): void {
+    Queue::fake();
+    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+
+    new DispatchCampaignSend($id)->failed(new RuntimeException('The worker died.'));
+
+    expect(app(SendStore::class)->record($id))->toBeNull()
+        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'not_dispatched'])
+        ->and(sending()->recipients($campaign))->toBe([]);
+});
+
+it('sends replies to the author when asked, keeping the approved sender as From', function (): void {
+    Queue::fake();
+    $author = sendingUser('aeb-author', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-author')->andReturn($author);
+    $campaign = sendingCampaign(['reply_to_author' => true]);
+    sending()->approve($campaign, 'aeb-approver');
+    $sender = frozenSend(sending()->send($campaign, 'aeb-sender'))->sender;
+
+    expect([$sender->name, $sender->email, $sender->replyTo])->toBe(['UAMS News', 'news@example.org', 'aeb-author@example.test']);
+});
+
+it('refuses replies to an author with no email address', function (): void {
+    $campaign = sendingCampaign(['reply_to_author' => true, 'author' => 'aeb-ghost']);
+
+    expect(sendRefusal(fn () => sending()->approve($campaign, 'aeb-approver'))->reasons)
+        ->toBe(["Replies cannot go to the campaign's author, who has no valid email address; turn that off, or set the author."]);
+});
+
+it('offers the recipients action on a one-off campaign to anyone who may edit it, and keeps what they paste', function (): void {
+    $oneOff = sendingCampaign(['audience' => 'addresses', 'lists' => []]);
+    $editor = sendingUser('aeb-editor', ['access cp', 'view campaigns entries', 'edit campaigns entries', 'edit other authors campaigns entries']);
+    test()->actingAs($editor);
+    $action = new SetCampaignRecipients;
+
+    expect($action->visibleTo($oneOff))->toBeTrue()
+        ->and($action->visibleTo(sendingCampaign()))->toBeFalse()
+        ->and($action->authorize($editor, $oneOff))->toBeTrue()
+        ->and($action->authorize(sendingUser('aeb-viewer', ['access cp', 'view campaigns entries']), $oneOff))->toBeFalse()
+        ->and($action->run(collect([$oneOff]), ['recipients' => "Pat Doe <pat@example.org>\nlee@example.org"]))->toBe('Kept 2 recipients.')
+        ->and(app(SendStore::class)->contributors(campaignKey($oneOff)))->toBe(['aeb-editor']);
+
+    $action->items([$oneOff]);
+    $fields = $action->fields();
+    $prepared = $fields instanceof Fields ? $fields->preProcess() : null;
+    $values = $prepared instanceof Fields ? $prepared->values() : null;
+    if (! $values instanceof Illuminate\Support\Collection) {
+        throw new RuntimeException('The fields did not preprocess.');
+    }
+
+    expect($values->all())->toBe(['recipients' => "Pat Doe <pat@example.org>\nlee@example.org"])
+        ->and($action->run(collect([$oneOff]), ['recipients' => '']))->toBe('The recipients were removed.');
 });
 
 it('refuses a stored identifier that could leave its folder', function (): void {

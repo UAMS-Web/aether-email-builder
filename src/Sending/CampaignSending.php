@@ -11,11 +11,14 @@ use Exception;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Statamic\Auth\User;
 use Statamic\Entries\Entry;
 use Statamic\Facades\Site;
+use Statamic\Facades\User as Users;
 use Statamic\Sites\Site as SiteObject;
 use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
@@ -34,9 +37,33 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
  * it, and nothing with a preflight blocker is approved or sent. Sending
  * freezes the compiled message onto a send record and queues its dispatch; the approval is then
  * used up, so a second send needs a second approval.
+ *
+ * A campaign goes to its lists, or, as a one-off, to addresses pasted for it. The pasted addresses
+ * are kept in the send store rather than on the campaign, the approval covers them, and pasting
+ * them counts as editing the campaign.
  */
 final readonly class CampaignSending
 {
+    /**
+     * The campaign field that says whom it goes to.
+     */
+    public const string AUDIENCE_FIELD = 'audience';
+
+    /**
+     * The audience of a campaign sent to its lists.
+     */
+    public const string TO_LISTS = 'lists';
+
+    /**
+     * The audience of a one-off campaign sent to pasted addresses.
+     */
+    public const string TO_ADDRESSES = 'addresses';
+
+    /**
+     * The campaign field that makes replies go to its author.
+     */
+    public const string REPLY_TO_AUTHOR_FIELD = 'reply_to_author';
+
     /**
      * The service.
      *
@@ -53,6 +80,49 @@ final readonly class CampaignSending
         private Senders $senders,
         private SendStore $store,
     ) {}
+
+    /**
+     * Keep the addresses pasted for a one-off campaign, replacing any before; a blank paste removes them.
+     *
+     * Pasting them changes what would be sent, so it voids an approval and makes the user a
+     * contributor, who cannot then approve the campaign.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @param  string  $pasted  The pasted addresses.
+     * @param  string  $userId  The identifier of the user who pasted them.
+     * @return int How many recipients are kept.
+     *
+     * @throws InvalidArgumentException Naming each pasted entry that is not an address, when nothing is kept.
+     */
+    public function setRecipients(Entry $campaign, string $pasted, string $userId): int
+    {
+        $recipients = trim($pasted) === '' ? [] : Recipient::parse($pasted);
+        $this->store->setRecipients(self::id($campaign), $recipients);
+        $this->store->addContributor(self::id($campaign), $userId);
+
+        return count($recipients);
+    }
+
+    /**
+     * The addresses pasted for a one-off campaign, or none.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @return list<Recipient>
+     */
+    public function recipients(Entry $campaign): array
+    {
+        return $this->store->recipients(self::id($campaign));
+    }
+
+    /**
+     * Whether a campaign is a one-off send to pasted addresses rather than a send to lists.
+     *
+     * @param  Entry  $campaign  The campaign.
+     */
+    public static function isOneOff(Entry $campaign): bool
+    {
+        return $campaign->value(self::AUDIENCE_FIELD) === self::TO_ADDRESSES;
+    }
 
     /**
      * Each preflight blocker of a campaign, with its rule and authority, as the person reads it.
@@ -214,11 +284,19 @@ final readonly class CampaignSending
         $this->store->freeze($record, self::id($campaign), self::site($campaign), $userId, $approval->userId);
         $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Sent, $approval->userId, $approval->at, $record->id, $approval->fingerprint));
 
-        // A queue that refuses the job leaves nothing sent: mark the frozen send so, and give the approval back
+        // A queue that refuses the job leaves nothing sent: mark the frozen send so, and give the
+        // approval back. Sendy schedules a list send itself; the mailer sends at once, so a
+        // scheduled one-off waits in the queue until its time
         try {
-            dispatch(new DispatchCampaignSend($record->id));
+            $job = dispatch(new DispatchCampaignSend($record->id));
+            if ($record->isOneOff() && $record->sendAt instanceof DateTimeImmutable) {
+                $job->delay($record->sendAt);
+            }
+
+            unset($job);
         } catch (Throwable $throwable) {
             $this->store->notQueued($record->id, $throwable);
+            $this->store->purgeRecipients($record->id, keepPasted: true);
             $this->store->decide(self::id($campaign), $approval);
 
             throw $throwable;
@@ -230,8 +308,8 @@ final readonly class CampaignSending
     /**
      * The fingerprint of what an approval covers: exactly what a send would freeze now.
      *
-     * That is the compiled message, the Sendy list IDs, the resolved sender, the send time, the
-     * tracking, the title and the shared merge values, so a change to any of them, in the campaign,
+     * That is the compiled message, the Sendy list IDs or the pasted recipients, the resolved
+     * sender, the send time, the tracking, the title and the shared merge values, so a change to any of them, in the campaign,
      * the list registry or the config, voids the approval. A campaign that cannot make a send
      * record yet has a fingerprint no send record can match.
      *
@@ -265,6 +343,7 @@ final readonly class CampaignSending
             $record->sendAt?->format(DATE_ATOM),
             $record->tracking->value,
             $record->sharedValues,
+            Recipient::hash($record->recipients),
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -322,7 +401,17 @@ final readonly class CampaignSending
     {
         $reasons = [];
         $ids = CampaignLists::namedBy($campaign);
-        if ($ids === []) {
+        if (self::isOneOff($campaign)) {
+            if ($ids !== []) {
+                $reasons[] = __('A campaign sent to pasted addresses names no lists; clear the lists, or send it to lists.');
+            }
+
+            if ($this->recipients($campaign) === []) {
+                $reasons[] = __('Paste the addresses to send to.');
+            }
+
+            $ids = [];
+        } elseif ($ids === []) {
             $reasons[] = __('Pick at least one list to send to.');
         }
 
@@ -340,6 +429,10 @@ final readonly class CampaignSending
         $handle = $campaign->value('sender');
         if (! is_string($handle) || ! $this->senders->find($handle) instanceof Sender) {
             $reasons[] = __('Pick an approved sender.');
+        }
+
+        if ($campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true && self::authorEmail($campaign) === null) {
+            $reasons[] = __("Replies cannot go to the campaign's author, who has no valid email address; turn that off, or set the author.");
         }
 
         try {
@@ -375,6 +468,12 @@ final readonly class CampaignSending
 
         $handle = $campaign->value('sender');
         $sender = $this->senders->find(is_string($handle) ? $handle : '') ?? throw new SendRefused(__('The campaign was not sent.'), [__('Pick an approved sender.')]);
+        $authorEmail = $campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true ? self::authorEmail($campaign) : null;
+        if ($authorEmail !== null) {
+            $sender = new Sender($sender->name, $sender->email, $authorEmail);
+        }
+
+        $oneOff = self::isOneOff($campaign);
         $title = $campaign->value('title');
         $site = Site::get(self::site($campaign));
         $siteName = $site instanceof SiteObject ? $site->name() : null;
@@ -385,11 +484,13 @@ final readonly class CampaignSending
             $id,
             is_string($title) && $title !== '' ? $title : self::id($campaign),
             $message,
-            array_values(array_unique($listIds)),
+            $oneOff ? [] : array_values(array_unique($listIds)),
             $sender,
             self::sendAt($campaign),
             self::tracking($campaign),
             is_string($siteName) ? ['site_name' => $siteName] : [],
+            $oneOff ? $this->recipients($campaign) : [],
+            self::site($campaign),
         );
     }
 
@@ -411,6 +512,21 @@ final readonly class CampaignSending
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * The email address of the campaign's author, or null when it has none that is valid.
+     *
+     * @param  Entry  $campaign  The campaign.
+     */
+    private static function authorEmail(Entry $campaign): ?string
+    {
+        $author = $campaign->value('author');
+        $id = is_array($author) ? ($author[0] ?? null) : $author;
+        $user = is_string($id) || is_int($id) ? Users::find((string) $id) : null;
+        $email = $user instanceof User ? $user->email() : null;
+
+        return is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : null;
     }
 
     /**
