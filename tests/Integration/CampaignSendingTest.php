@@ -333,6 +333,16 @@ it('refuses to send a campaign whose sending fields are incomplete, naming each'
     'unapproved sender' => [['sender' => 'other'], 'Pick an approved sender.'],
     'past send time' => [['send_at' => '2000-01-01 09:05'], 'The send time has passed; pick a later one, or clear it to send now.'],
     'unreadable send time' => [['send_at' => 'next blue moon'], 'The send time cannot be read; pick it again, or clear it to send now.'],
+    'per-recipient tracking with no reason' => [['tracking' => 'per_recipient', 'tracking_justification' => '  '], 'Per-recipient tracking needs a recorded reason; give one, or choose aggregate-only tracking.'],
+]);
+
+it('sends per-recipient tracking once its reason is recorded, and aggregate-only tracking with none', function (array $data): void {
+    /** @var array<string, mixed> $data */
+    expect(sending()->sendRefusals(sendingCampaign($data)))->not->toContain('Per-recipient tracking needs a recorded reason; give one, or choose aggregate-only tracking.');
+})->with([
+    'per-recipient with a reason' => [['tracking' => 'per_recipient', 'tracking_justification' => 'Measures the reminder study.']],
+    'aggregate' => [['tracking' => 'aggregate']],
+    'not set' => [['tracking' => null]],
 ]);
 
 it('refuses a list that belongs to another site than the campaign', function (): void {
@@ -440,13 +450,12 @@ it('leaves a send marked as possibly sent when its run dies before the answer', 
         ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('dispatching');
 });
 
-it('stores no subscriber address: a frozen send holds only the sender’s', function (): void {
-    Queue::fake();
+it('stores no subscriber address: an approved, frozen and dispatched send holds only the sender’s', function (): void {
     $disk = sendingDisk();
     app()->instance(SendStore::class, new SendStore($disk));
     $campaign = sendingCampaign();
     sending()->approve($campaign, 'aeb-approver');
-    sending()->send($campaign, 'aeb-sender');
+    $id = sending()->send($campaign, 'aeb-sender');
 
     $addresses = [];
     foreach ($disk->allFiles() as $file) {
@@ -454,7 +463,8 @@ it('stores no subscriber address: a frozen send holds only the sender’s', func
         $addresses = [...$addresses, ...$found[0]];
     }
 
-    expect($disk->allFiles())->toHaveCount(2)
+    expect(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent'])
+        ->and($disk->allFiles())->toHaveCount(2)
         ->and(array_values(array_unique($addresses)))->toBe(['news@example.org']);
 });
 

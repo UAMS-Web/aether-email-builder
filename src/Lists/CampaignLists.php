@@ -120,6 +120,7 @@ final class CampaignLists
             is_string($site) ? $site : '',
             is_numeric($rate) ? (float) $rate : null,
             $entry->value('complaint_rate_reviewed') === true,
+            $entry,
         );
     }
 }
