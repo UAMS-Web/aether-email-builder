@@ -20,6 +20,7 @@ use Statamic\Sites\Site;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivePages;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandResolver;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkPass;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkSettings;
@@ -47,6 +48,7 @@ final readonly class CampaignCompiler
      * @param  EmailPalette  $palette  The colors to use.
      * @param  string  $unsubscribe  The unsubscribe link placeholder the sending service fills in.
      * @param  MergeTagRegistry  $mergeTags  The merge tags, which compile to placeholders.
+     * @param  ContentSources  $content  What the content sets list.
      */
     public function __construct(
         private EmailCompiler $compiler,
@@ -55,6 +57,7 @@ final readonly class CampaignCompiler
         private EmailPalette $palette,
         private string $unsubscribe,
         private MergeTagRegistry $mergeTags,
+        private ContentSources $content,
     ) {}
 
     /**
@@ -124,7 +127,8 @@ final readonly class CampaignCompiler
 
         return new CampaignSource(
             $template,
-            $this->contentBlocks($entry, $site),
+            // What a content block lists is read now, so the compiled email holds it as it was
+            $this->content->fill($this->contentBlocks($entry, $site), $site),
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),

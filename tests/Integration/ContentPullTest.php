@@ -1,0 +1,269 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Storage;
+use Psr\Log\NullLogger;
+use Statamic\Entries\Entry as EntryObject;
+use Statamic\Facades\Collection;
+use Statamic\Facades\Entry;
+use Statamic\Facades\Site;
+use Statamic\Fields\Field;
+use Statamic\Sites\Site as SendingSite;
+use Statamic\Testing\Concerns\PreventsSavingStacheItemsToDisk;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentItem;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSelection;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSource;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
+use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Fieldtypes\EmailContent;
+use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
+use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
+use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+
+/**
+ * The content sets list what their source finds for the sending site, with absolute addresses
+ * carrying the campaign's UTM values, and the compiled email keeps what it listed.
+ *
+ * @command  vendor/bin/pest tests/Integration/ContentPullTest.php
+ */
+
+/**
+ * Save a post of a site.
+ *
+ * @param  string  $slug  Its slug, and its identifier after a prefix.
+ * @param  string  $date  Its date, `Y-m-d`.
+ * @param  array<string, mixed>  $data  Data over the title.
+ */
+function pulledPost(string $slug, string $date, string $site = 'default', array $data = [], bool $published = true): string
+{
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->id('aeb-post-'.$slug);
+    $entry->collection('posts');
+    $entry->locale($site);
+    $entry->slug($slug);
+    $entry->date($date);
+    $entry->published($published);
+    $entry->data(['title' => ucfirst($slug), 'description' => "About {$slug}.", ...$data]);
+    $entry->save();
+
+    return 'aeb-post-'.$slug;
+}
+
+/**
+ * A campaign holding one content set.
+ *
+ * @param  array<string, mixed>  $values  The set's values.
+ * @param  string  $set  The set.
+ * @param  string  $site  The sending site.
+ */
+function pulledCampaign(array $values = [], string $set = 'email_news', string $site = 'default'): EntryObject
+{
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->id('aeb-pull-'.bin2hex(random_bytes(4)));
+    $entry->collection('campaigns');
+    $entry->blueprint('newsletter');
+    $entry->locale($site);
+    $entry->slug('spring');
+    $entry->data([
+        'title' => 'Spring',
+        'email_builder' => [['type' => 'set', 'attrs' => ['id' => 'a', 'values' => ['type' => $set, 'heading' => 'Latest news', 'limit' => 3, ...$values]]]],
+    ]);
+
+    return $entry;
+}
+
+uses(PreventsSavingStacheItemsToDisk::class);
+
+beforeEach(function (): void {
+    $this->contentDirectory = sys_get_temp_dir().'/aeb-pull-'.uniqid('', true);
+    config(['statamic.system.multisite' => true, 'statamic.editions.pro' => true]);
+    Site::setSites([
+        'default' => ['name' => 'UAMS Health', 'url' => 'http://localhost/', 'locale' => 'en_US'],
+        'cardiology' => ['name' => 'Cardiology', 'url' => 'http://localhost/cardiology/', 'locale' => 'en_US'],
+    ]);
+    $posts = Collection::make('posts');
+    $posts->sites(['default', 'cardiology']);
+    $posts->routes('news/{slug}');
+    $posts->dated(true);
+    $posts->save();
+    Collection::make('post_categories')->save();
+    $campaigns = Collection::make('campaigns');
+    $campaigns->sites(['default', 'cardiology']);
+    $campaigns->save();
+});
+
+it('lists the newest published posts of the sending site, linked absolutely with the campaign’s UTM values', function (): void {
+    pulledPost('old', '2026-01-01');
+    pulledPost('new', '2026-03-01');
+    pulledPost('middle', '2026-02-01');
+    pulledPost('draft', '2026-04-01', published: false);
+    pulledPost('heart', '2026-05-01', 'cardiology');
+
+    $compiled = app(CampaignCompiler::class)->compile(pulledCampaign(['limit' => 2]));
+    $url = 'http://localhost/news/new?utm_source=newsletter&utm_medium=email&utm_campaign=spring';
+
+    expect($compiled->html->html)->toContain('Latest news')->toContain('href="'.e($url).'"')->toContain('About new.')->toContain('March 1, 2026')
+        ->toContain('Middle')->not->toContain('Old')->not->toContain('Draft')->not->toContain('Heart')
+        ->and($compiled->text)->toContain("Latest news\n\nNew\nMarch 1, 2026\nAbout new.\n".$url);
+});
+
+it('lists only the sending site’s posts for a campaign of another site', function (): void {
+    pulledPost('main', '2026-03-01');
+    pulledPost('heart', '2026-02-01', 'cardiology');
+
+    $html = app(CampaignCompiler::class)->compile(pulledCampaign(site: 'cardiology'))->html->html;
+
+    expect($html)->toContain('http://localhost/cardiology/news/heart?')->not->toContain('Main');
+});
+
+it('narrows the newest posts to the chosen categories', function (): void {
+    pulledPost('research', '2026-02-01', data: ['post_categories' => ['aeb-cat-research']]);
+    pulledPost('clinic', '2026-03-01', data: ['post_categories' => ['aeb-cat-clinic']]);
+
+    $html = app(CampaignCompiler::class)->compile(pulledCampaign(['categories' => ['aeb-cat-research']]))->html->html;
+
+    expect($html)->toContain('Research')->not->toContain('Clinic');
+});
+
+it('lists the picks in the order picked, leaving out and warning of what the site has not published', function (): void {
+    $first = pulledPost('first', '2026-01-01');
+    $second = pulledPost('second', '2026-02-01');
+    $draft = pulledPost('draft', '2026-02-01', published: false);
+    $other = pulledPost('other', '2026-02-01', 'cardiology');
+    $campaign = pulledCampaign(['picks' => [$first, $draft, $other, $second, 'aeb-none']]);
+
+    $compiled = app(CampaignCompiler::class)->compile($campaign);
+    $findings = app(CampaignPreflight::class)->check($campaign)->warnings();
+
+    expect((int) strpos($compiled->text, 'First'))->toBeLessThan((int) strpos($compiled->text, 'Second'))
+        ->and($compiled->text)->not->toContain('Draft')->not->toContain('Other')
+        ->and(collect($findings)->where('rule', 'generic.content')->pluck('message')->all())->toBe(['Block 0 leaves out 3 picked items not published on this site.']);
+});
+
+it('writes nothing, and warns, for a set that lists nothing', function (): void {
+    $campaign = pulledCampaign();
+
+    $compiled = app(CampaignCompiler::class)->compile($campaign);
+    $findings = app(CampaignPreflight::class)->check($campaign)->warnings();
+
+    expect($compiled->html->html)->not->toContain('Latest news')
+        ->and($compiled->text)->not->toContain('Latest news')
+        ->and(collect($findings)->where('rule', 'generic.content')->count())->toBe(1);
+});
+
+it('lists what a host’s source finds, escaped, for events and in place of the default', function (string $set): void {
+    app(ContentSources::class)->register($set, new class implements ContentSource
+    {
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function fields(): array
+        {
+            return [['handle' => 'feed', 'field' => ['type' => 'text']]];
+        }
+
+        public function select(array $values, SendingSite $site): ContentSelection
+        {
+            return new ContentSelection([new ContentItem('Walk <b>& talk</b>', 'https://events.example.org/walk', meta: 'May 2 on '.(is_string($handle = $site->handle()) ? $handle : ''))]);
+        }
+    });
+
+    $compiled = app(CampaignCompiler::class)->compile(pulledCampaign([], $set));
+
+    expect($compiled->html->html)->toContain('Walk &lt;b&gt;&amp; talk&lt;/b&gt;')->toContain('https://events.example.org/walk?utm_source=newsletter')->toContain('May 2 on default');
+})->with(['email_events', 'email_news']);
+
+it('refuses to compile a content set that has no source', function (): void {
+    expect(fn () => app(CampaignCompiler::class)->compile(pulledCampaign([], 'email_events')))
+        ->toThrow(InvalidArgumentException::class, 'has no content source');
+});
+
+it('offers a content set in the editor only when it has a source, with the source’s fields', function (): void {
+    $field = new Field('email_builder', ['type' => 'aether_email_content']);
+    $fieldtype = new EmailContent;
+    $fieldtype->setField($field);
+
+    $sets = [];
+    $groups = $fieldtype->config('sets');
+    foreach (is_array($groups) ? $groups : [] as $group) {
+        $sets += is_array($group) && is_array($group['sets'] ?? null) ? $group['sets'] : [];
+    }
+
+    $news = is_array($sets['email_news'] ?? null) && is_array($sets['email_news']['fields'] ?? null) ? $sets['email_news']['fields'] : [];
+
+    // Posts exist, people do not, and events has no default source
+    expect(array_keys($sets))->toContain('email_news')->not->toContain('email_people')->not->toContain('email_events')
+        ->and(array_column($news, 'handle'))->toBe(['picks', 'categories', 'heading', 'limit']);
+});
+
+it('keeps what it pulled in the sent copy and the archive page, whatever the post says later', function (): void {
+    config([
+        'aether-email-builder.brand.default.postal_address' => "100 Main Street\nSpringfield, AR 72000",
+        'aether-email-builder.sending.senders' => ['news' => ['name' => 'UAMS News', 'email' => 'news@example.org']],
+        'aether-email-builder.sending.dkim_selectors' => ['example.org' => ['s1']],
+    ]);
+    app()->forgetInstance(Senders::class);
+    app()->instance(SendStore::class, new SendStore(Storage::build(['driver' => 'local', 'root' => $this->contentDirectory.'/sends'])));
+    app()->instance(DnsResolver::class, new class implements DnsResolver
+    {
+        public function txt(string $host): array
+        {
+            return match ($host) {
+                'example.org' => ['v=spf1 ~all'],
+                '_dmarc.example.org' => ['v=DMARC1; p=none'],
+                's1._domainkey.example.org' => ['v=DKIM1; p=MIGf'],
+                default => [],
+            };
+        }
+    });
+    app()->instance(CampaignDispatcher::class, new LogDispatcher(new NullLogger));
+
+    $lists = Collection::make('campaign_lists');
+    $lists->sites(['default']);
+    $lists->save();
+
+    $list = Entry::make();
+    if (! $list instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $list->id('aeb-pull-list');
+    $list->collection($lists);
+    $list->data(['title' => 'Monthly', 'sendy_list_id' => 'sendy-news']);
+    $list->save();
+
+    $post = pulledPost('original', '2026-03-01');
+    $campaign = pulledCampaign();
+    $campaign->merge(['subject' => 'News', 'author' => 'aeb-author', 'lists' => ['aeb-pull-list'], 'sender' => 'news', 'tracking' => 'aggregate']);
+    $campaign->save();
+
+    $sending = app(CampaignSending::class);
+    $sending->approve($campaign, 'aeb-approver');
+
+    $send = $sending->send($campaign, 'aeb-sender');
+    $entry = Entry::find($post);
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('There is no post.');
+    }
+
+    $entry->set('title', 'Rewritten');
+    $entry->save();
+
+    expect(app(SendStore::class)->record($send)?->message->html->html)->toContain('Original')->not->toContain('Rewritten');
+    expect((string) test()->get('/email-archive/'.(is_string($id = $campaign->id()) ? $id : ''))->assertOk()->getContent())->toContain('Original')->not->toContain('Rewritten');
+});

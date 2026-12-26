@@ -9,6 +9,8 @@ use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Statamic\Facades\Site;
+use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedEmail;
+use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedSend;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivePages;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
@@ -18,6 +20,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 
@@ -190,6 +193,70 @@ it('escapes the subject and preheader wherever the page prints them', function (
         ->toContain('<title>Ages &lt;5 &amp; &quot;over&quot;</title>')
         ->not->toContain('<script>')
         ->not->toContain('&amp;lt;');
+});
+
+it('never publishes a send made while the archive was off, once it is on again', function (): void {
+    config(['aether-email-builder.archive.enabled' => false]);
+    $campaign = archiveCampaign();
+    archiveSend($campaign);
+    config(['aether-email-builder.archive.enabled' => true]);
+
+    test()->get('/email-archive/'.archiveId($campaign))->assertNotFound();
+});
+
+it('shows the send that went out last, though it was handed over first', function (): void {
+    app()->instance(CampaignDispatcher::class, new class implements CampaignDispatcher
+    {
+        public function service(): string
+        {
+            return 'test';
+        }
+
+        public function dispatch(SendRecord $record): DispatchResult
+        {
+            return new DispatchResult('test', 'ref', $record->sendAt instanceof DateTimeImmutable ? DispatchState::Scheduled : DispatchState::Sent);
+        }
+    });
+    $campaign = archiveCampaign(['subject' => 'Scheduled news', 'send_at' => '2099-01-01 09:05']);
+    archiveSend($campaign);
+    $campaign->set('subject', 'Early note');
+    $campaign->set('send_at', null);
+    archiveSend($campaign);
+    $path = '/email-archive/'.archiveId($campaign);
+
+    expect((string) test()->get($path)->getContent())->toContain('<h1>Early note</h1>');
+    test()->travelTo(new DateTimeImmutable('2100-01-02'));
+    expect((string) test()->get($path)->getContent())->toContain('<h1>Scheduled news</h1>');
+});
+
+it('points a web version link at the page, and evaluates no template syntax in the content', function (): void {
+    $link = fn (string $href, string $text): array => ['type' => 'text', 'text' => $text, 'marks' => [['type' => 'link', 'attrs' => ['href' => $href]]]];
+    $campaign = archiveCampaign(['email_builder' => [['type' => 'paragraph', 'content' => [$link('[webversion]', 'Read online'), ['type' => 'text', 'text' => ' {{ config:app:key }}']]]]]);
+    archiveSend($campaign);
+    $url = 'http://localhost/email-archive/'.archiveId($campaign);
+
+    $html = (string) test()->get('/email-archive/'.archiveId($campaign).'/')->assertOk()->getContent();
+
+    expect($html)->toMatch('#<a[^>]*href="'.preg_quote($url, '#').'"[^>]*>Read online</a>#')
+        ->toContain('{{ config:app:key }}')
+        ->not->toContain(config()->string('app.key'));
+});
+
+it('keeps only the text of an unsubscribe link written outside the footer', function (): void {
+    $email = new ArchivedEmail(MergeTagRegistry::withDefaults(), '[unsubscribe]');
+    $send = new ArchivedSend('default', 'S', '', '<html><body><p>Or <a href="'.rawurlencode('[unsubscribe]').'">leave <b>here</b></a>.</p></body></html>');
+
+    expect($email->fragment($send, 'http://localhost/x'))->toBe('<p>Or leave <b>here</b>.</p>');
+});
+
+it('takes a relative site’s address from the app’s URL, not from the request', function (): void {
+    Site::setSites(['default' => ['name' => 'UAMS Health', 'url' => '/', 'locale' => 'en_US']]);
+    $campaign = archiveCampaign();
+    archiveSend($campaign);
+    $path = '/email-archive/'.archiveId($campaign);
+
+    test()->get('http://evil.test'.$path)->assertNotFound();
+    test()->get('http://localhost'.$path)->assertOk();
 });
 
 it('has no page for a campaign that is unsent, or only approved', function (): void {

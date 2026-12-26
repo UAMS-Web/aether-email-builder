@@ -26,7 +26,8 @@ final class ArchivePages
      */
     public static function enabled(): bool
     {
-        return config('aether-email-builder.archive.enabled', true) === true;
+        // A headless install serves no web route, so it has no page to link to
+        return config('aether-email-builder.archive.enabled', true) === true && config('statamic.routes.enabled', true) !== false;
     }
 
     /**
@@ -54,7 +55,15 @@ final class ArchivePages
     public static function url(string $site, string $campaignId): ?string
     {
         $found = self::enabled() ? Sites::get($site) : null;
-        $base = $found instanceof Site ? $found->absoluteUrl() : null;
+        $base = $found instanceof Site ? $found->url() : null;
+
+        // A relative site address takes its host from the app's URL, never from the request,
+        // so a queued send and a forged Host header get the same address as the editor
+        $app = config('app.url');
+        if (is_string($base) && preg_match('#\Ahttps?://#i', $base) !== 1 && is_string($app)) {
+            $base = rtrim($app, '/').'/'.ltrim($base, '/');
+        }
+
         if (! is_string($base) || preg_match('#\Ahttps?://#i', $base) !== 1) {
             return null;
         }

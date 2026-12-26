@@ -2,9 +2,15 @@
 
 The blocks a campaign is built from. This page covers the sets the add-on registers, the image set and its asset container, overriding a set's view, and turning a set off. Since v0.1.0; the asset container and the **Decorative** toggle since v0.2.0.
 
-The add-on registers six email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider` and `email_spacer`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
+The add-on registers nine email sets: `email_heading`, `email_text`, `email_button`, `email_image`, `email_divider`, `email_spacer`, and the content sets `email_news`, `email_people` and `email_events`. The **Email Content** fieldtype (`aether_email_content`, a Bard field) offers them, and only them. They are kept in a registry of the add-on's own rather than the page builder's shared one, so a page builder field on a page never offers an email set.
 
-Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`.
+Each set's fields are the fieldset `aether-email-builder::<handle>`, and each renders through the view `aether-email-builder::email.sets.<handle>`. A host overrides a view by placing its own copy at `resources/views/vendor/aether-email-builder/email/sets/<handle>.antlers.html`. The three content sets share one view, `aether-email-builder::email.content`.
+
+## Content sets
+
+A content set lists posts, people or events under a heading, each linked by its absolute address with the campaign's UTM values. It lists what is picked, in the order picked, or else, for a dated collection, the newest of the sending site, up to **How many**. A collection without dates, such as people, lists nothing until something is picked or a category is chosen. A set that lists nothing writes nothing, and preflight warns of it, as it warns of a pick that is not published on the sending site.
+
+The content is read when the campaign is compiled, so it is part of what is approved and frozen for the send. Where it comes from is the `content` config, or a source the host registers with `ContentSources::register()`; see [Reference](Reference.md). A set with no source is not offered to editors, which is so for events until the host registers one.
 
 The image set takes the address of a hosted image, its alternative text, and a **Decorative** toggle. A decorative image adds nothing a reader needs: its alternative text is written empty on purpose, so screen readers skip it, and the text part leaves it out. Any other image needs alternative text to save.
 

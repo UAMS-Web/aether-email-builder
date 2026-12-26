@@ -92,6 +92,7 @@ final readonly class GenericRules implements RulePack
             new LinkText,
             new AltText,
             new HeadingOrder,
+            new ContentFound,
             new SubjectLine($this->subjectMaxLength),
             new Preheader($this->preheaderMaxLength),
             new ImageTextRatio($this->wordsPerImage),

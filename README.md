@@ -24,7 +24,7 @@ php artisan vendor:publish --tag=aether-email-builder-config
 
 ## How it works
 
-A campaign is an entry in the campaign collection, written on one of a closed set of **email templates**. Each template allows a list of **email sets**, the blocks the campaign's content is built from: headings, text, buttons, images, dividers and spacers, with no block that takes HTML. The compiler turns those blocks into one email-safe HTML document and a plain-text part on each compile, adds the sending site's header and footer, and stores nothing on the entry. **Merge tags** put a value for each recipient into the text, filled at send time. **Preflight** rules check the compiled campaign, and its blockers stop a send; a dispatcher hands a campaign that passed to the sending service.
+A campaign is an entry in the campaign collection, written on one of a closed set of **email templates**. Each template allows a list of **email sets**, the blocks the campaign's content is built from: headings, text, buttons, images, dividers, spacers, and lists of news, people and events pulled from the site, with no block that takes HTML. The compiler turns those blocks into one email-safe HTML document and a plain-text part on each compile, adds the sending site's header and footer, and stores nothing on the entry. **Merge tags** put a value for each recipient into the text, filled at send time. **Preflight** rules check the compiled campaign, and its blockers stop a send; a dispatcher hands a campaign that passed to the sending service.
 
 The add-on sits between three neighbors, and leaves each its own job:
 
@@ -68,6 +68,21 @@ The add-on reads these brand values from the `brand` config. A host that keeps t
 ```
 
 A site with no postal address compiles with the address left out, and the preflight check blocks the campaign.
+
+## News, people and events
+
+Three email sets list content the site already holds, so a newsletter is assembled by choosing rather than copying. Each takes a heading, and lists what is picked, in order, or else the newest of the sending site. Each item is linked by its absolute address with the campaign's UTM values. What a set lists is read when the campaign is compiled and is part of what is approved and sent, so editing a post afterward changes neither the sent email nor its archive page. A post published after approval changes what a "newest" set lists, which voids the approval.
+
+News and people read the collections the `content` config names; a set whose collection does not exist is not offered. The default sources list only published entries of the sending site, and know nothing of a site's own visibility or syndication rules: a site with such rules binds its own source. Events has no default, and is offered once the host registers one:
+
+```php
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
+
+// In the host's service provider's boot()
+$this->app->make(ContentSources::class)->register('email_events', new LiveEventsSource);
+```
+
+A source implements `UAMSWeb\Aether\EmailBuilder\Content\ContentSource`: whether it is usable, the fields an editor chooses with, and the items for a sending site.
 
 ## Links
 

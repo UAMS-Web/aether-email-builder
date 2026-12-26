@@ -8,6 +8,7 @@ use Illuminate\Contracts\View\Factory as ViewFactory;
 use InvalidArgumentException;
 use TijsVerkoyen\CssToInlineStyles\CssToInlineStyles;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\EmailSets;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 
@@ -284,8 +285,31 @@ final class EmailCompiler
             'email_button' => ['label' => $text('label'), 'url' => e(self::url($block['url'] ?? null, ['http', 'https', 'mailto', 'tel']))],
             'email_image' => self::image($block),
             'email_spacer' => ['height' => max(0, min(self::MAX_SPACER, (int) self::scalar($block['height'] ?? 24)))],
+            'email_news', 'email_people', 'email_events' => self::content($block),
             default => [],
         };
+    }
+
+    /**
+     * A content block's values: its heading, and each item escaped, under it or in its place.
+     *
+     * @param  array<string, mixed>  $block  The block, its items filled in.
+     * @return array<string, mixed> The partial's values.
+     */
+    private static function content(array $block): array
+    {
+        $heading = trim(self::scalar($block['heading'] ?? null));
+
+        return [
+            'heading' => e($heading),
+            'level' => $heading === '' ? 'h2' : 'h3',
+            'items' => array_map(fn (array $item): array => [
+                'title' => e($item['title']),
+                'url' => e(self::url($item['url'], ['http', 'https'])),
+                'summary' => e($item['summary']),
+                'meta' => e($item['meta']),
+            ], ContentSources::items($block)),
+        ];
     }
 
     /**

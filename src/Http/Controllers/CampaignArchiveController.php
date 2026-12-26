@@ -105,6 +105,6 @@ final class CampaignArchiveController
     private static function answers(Request $request, string $url): bool
     {
         return strcasecmp((string) parse_url($url, PHP_URL_HOST), $request->getHost()) === 0
-            && parse_url($url, PHP_URL_PATH) === $request->getBaseUrl().$request->getPathInfo();
+            && parse_url($url, PHP_URL_PATH) === rtrim($request->getBaseUrl().$request->getPathInfo(), '/');
     }
 }

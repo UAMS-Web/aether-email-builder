@@ -1,0 +1,19 @@
+title: 'Email people'
+fields:
+  -
+    handle: heading
+    field:
+      type: text
+      display: Heading
+      instructions: 'Shown above the list. Leave empty for none.'
+      default: 'People'
+  -
+    handle: limit
+    field:
+      type: integer
+      display: 'How many'
+      instructions: 'How many to list when nothing is picked, up to 10.'
+      default: 3
+      validate:
+        - 'min:1'
+        - 'max:10'

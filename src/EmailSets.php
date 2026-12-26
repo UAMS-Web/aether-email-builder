@@ -10,6 +10,7 @@ use Statamic\Facades\AssetContainer;
 use Statamic\Facades\Fieldset;
 use Statamic\Fields\Field;
 use Statamic\Fields\Fieldset as FieldsetObject;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\Rules\ImageInContainer;
 use UAMSWeb\Aether\PageBuilder\BlockRegistry;
 
@@ -50,6 +51,9 @@ final class EmailSets
         'email_image' => ['display' => 'Image', 'instructions' => 'An image with alternative text.', 'icon' => 'media-image-camera', 'group' => 'image_video', 'order' => 10],
         'email_divider' => ['display' => 'Divider', 'instructions' => 'A horizontal rule between sections.', 'icon' => 'layout-grid-dots', 'group' => 'layout', 'order' => 10],
         'email_spacer' => ['display' => 'Spacer', 'instructions' => 'Vertical space between sections.', 'icon' => 'layout-grid-dots', 'group' => 'layout', 'order' => 20],
+        'email_news' => ['display' => 'News', 'instructions' => 'News posts from this site.', 'icon' => 'content-book-open', 'group' => 'content', 'order' => 10],
+        'email_people' => ['display' => 'People', 'instructions' => 'People from the directory.', 'icon' => 'content-book-open', 'group' => 'content', 'order' => 20],
+        'email_events' => ['display' => 'Events', 'instructions' => 'Upcoming events.', 'icon' => 'content-book-open', 'group' => 'content', 'order' => 30],
     ];
 
     /**
@@ -88,14 +92,14 @@ final class EmailSets
     }
 
     /**
-     * The namespaced view that renders a set.
+     * The namespaced view that renders a set; the content sets share one.
      *
      * @param  string  $handle  The set's handle, such as `email_heading`.
      * @return string The view name, such as `aether-email-builder::email.sets.email_heading`.
      */
     public static function view(string $handle): string
     {
-        return self::NAMESPACE.'::email.sets.'.$handle;
+        return in_array($handle, ContentSources::SETS, true) ? self::NAMESPACE.'::email.content' : self::NAMESPACE.'::email.sets.'.$handle;
     }
 
     /**
@@ -181,6 +185,25 @@ final class EmailSets
 
         // Add the asset field first when the host's fieldset has no URL field to replace
         return in_array($asset, $fields, true) ? $fields : [$asset, ...$fields];
+    }
+
+    /**
+     * A set's own fields, from its fieldset as Statamic finds it, in the form a set's config holds them.
+     *
+     * @param  string  $handle  The set's handle.
+     * @return list<array{handle: string, field: array<mixed>}>
+     */
+    public function fields(string $handle): array
+    {
+        $fieldset = Fieldset::find(self::fieldset($handle));
+        $fields = [];
+        foreach ($fieldset instanceof FieldsetObject ? $fieldset->fields()->all() : [] as $name => $field) {
+            if ($field instanceof Field) {
+                $fields[] = ['handle' => (string) $name, 'field' => $field->config()];
+            }
+        }
+
+        return $fields;
     }
 
     /**

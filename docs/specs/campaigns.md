@@ -32,6 +32,10 @@ Compiling refuses, with an `InvalidArgumentException` naming the problem:
 - an image whose asset is no longer in the configured container, or a GIF or SVG whose container has no public URL;
 - a button address that is not absolute `http`, `https` or `mailto`, or an image or logo address that is not absolute `http` or `https`.
 
+## Content sets
+
+`email_news`, `email_people` and `email_events` list content from a `ContentSource`, registered by set handle on the `ContentSources` singleton. `CampaignCompiler::read()` asks the source for the sending site's items and writes them into the block, so everything after it, the link pass, both parts, preflight and the approval's fingerprint, sees one fixed list, and the frozen send holds it. `compileBlocks()` takes a block with its `items` already in it. Item addresses get the campaign's UTM values. Compiling refuses a content set with no usable source.
+
 ## Header and footer
 
 The header and footer come from the `BrandValues` the bound `BrandResolver` returns for the site and template. No campaign field reaches them.
@@ -57,6 +61,7 @@ A site with no postal address compiles with the address left out. Sending such a
 | Image | Its alternative text in brackets; nothing for a decorative image. |
 | Divider | A line of ten hyphens. |
 | Spacer | Nothing. |
+| News, People, Events | The heading, then each item's title, date or place, summary and address. Nothing when the set lists nothing. |
 
 ## Web version and archive
 
@@ -93,6 +98,7 @@ Each rule's identifier, severity and authority. A campaign that cannot be read, 
 | `generic.subject` | warning | The subject is no longer than `subject_max_length` (60) characters, and not all capitals. | Email guardrail catalog (#16) |
 | `generic.preheader` | warning | The preheader is not blank, and no longer than `preheader_max_length` (100) characters. | Email guardrail catalog (#16) |
 | `generic.heading_order` | warning | No heading skips a level going down, such as a level 3 heading after a level 1, reading each level as the compiler renders it (level 2 when missing or not `h1` to `h3`). | WCAG 2.1 SC 1.3.1, level A |
+| `generic.content` | warning | Each content set lists something, and none of its picks is left out for not being published on the sending site. | Email guardrail catalog (#20) |
 | `generic.image_text_ratio` | warning | The text outside the images has at least `words_per_image` (50) words for each image. Words are counted from the text part without link and button addresses, each Chinese or Japanese character counting as one. | Email guardrail catalog (#16) |
 | `generic.image_weight` | warning | Each image picked from the container is no heavier than `image_max_bytes` (1,000,000), or `animated_image_max_bytes` (1,000,000) for an animated GIF, by the size of its uploaded file; one finding per image, naming the asset and its size in bytes. A GIF is animated when it names the NETSCAPE2.0 looping extension or has more than one frame control block. A still image is resized before it is sent, so its uploaded size is an upper bound. An image given by URL is not checked. | Email guardrail catalog (#11) |
 

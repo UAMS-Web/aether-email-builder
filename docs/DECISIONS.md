@@ -267,3 +267,23 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** An address per send, which needs the send's identifier inside the message it freezes, and so a compile after approval. Saving the page as a file at dispatch, which would need rebuilding when the host's shell changes. Compiling the entry again on each view, which would show later edits. Using Sendy's `[webversion]`, which is hosted by Sendy outside the site and does not exist for a one-off.
 
 **Residual.** A campaign sent twice has one address, showing the newest send. The email's head styles (the narrow-screen and dark-mode rules) are not carried into the page. Deleting the campaign entry takes the page down; retention is UAMS-Web/uams-operations#361. A send left uncertain gets no page even where the service did send it.
+
+## 2026-12-25: The add-on ships the news, people and events sets, and a host can replace where each reads from (#20)
+
+**Decision.** `email_news`, `email_people` and `email_events` are add-on sets with one email-safe partial and one `ContentSource` contract. News and people read a configured entries collection by default; a host may register its own source for any set. A set with no usable source is not offered, so events has none until a host registers one. What a set lists is read when the campaign is compiled, so the approval covers it and the send freezes it. The handles follow the add-on's `email_` prefix rather than the longer block names written on #20.
+
+**Why.** The add-on owns the markup, the absolute and tagged addresses and the freeze; the host owns where its data lives. This is the seam the add-on already uses for brand values and preflight rules.
+
+**Rejected.** Generic configuration of collections and fields only, which does not fit an events feed and grows a field mapping with each host. The host registering whole sets, which leaves the ticket's sets out of the add-on and repeats them in every host. Reading content at dispatch, after approval, which would send what nobody reviewed.
+
+**Residual.** The default sources apply Statamic's published status and the sending site only; a host with its own visibility or syndication rules registers its own source. A post published after approval voids the approval of a campaign listing the newest.
+
+## 2026-12-25: A send is published only when the email it froze links to its archive page (#20)
+
+**Decision.** A send is listed for the archive when its frozen HTML carries the view-in-browser row, and the page shows the send that went out last, by scheduled time or dispatch time.
+
+**Why.** A send compiled while the archive was off had no link and no approval covering publication, so turning the archive back on must not publish it. A scheduled send handed over earlier can go out after an immediate one.
+
+**Rejected.** Listing every dispatched send and checking only the current config. Showing the send handed over last.
+
+**Residual.** A schedule cancelled inside the sending service still publishes at its time, since the add-on is not told.

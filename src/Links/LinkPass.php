@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Links;
 
 use RuntimeException;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 
 /**
  * Makes every link in a campaign's blocks absolute, and adds the campaign's UTM parameters.
@@ -52,6 +53,11 @@ final class LinkPass
                 $block['url'] = self::url($block['url'], $settings, ($block['track'] ?? true) !== false);
             }
 
+            // What a content block lists: tag each item's address
+            if (in_array($type, ContentSources::SETS, true) && is_array($block['items'] ?? null)) {
+                $block['items'] = array_map(fn (array $item): array => [...$item, 'url' => self::url($item['url'], $settings)], ContentSources::items($block));
+            }
+
             $blocks[$index] = $block;
         }
 
@@ -78,6 +84,12 @@ final class LinkPass
                         'url' => html_entity_decode($match[2], ENT_QUOTES | ENT_HTML5),
                         'text' => trim(html_entity_decode(strip_tags($match[3]), ENT_QUOTES | ENT_HTML5)),
                     ];
+                }
+            }
+
+            if (in_array($type, ContentSources::SETS, true)) {
+                foreach (ContentSources::items($block) as $item) {
+                    $links[] = ['block' => $index, 'kind' => 'content item', 'url' => $item['url'], 'text' => $item['title']];
                 }
             }
 

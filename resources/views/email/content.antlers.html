@@ -1,0 +1,19 @@
+{{# What a content set lists, under its heading. Nothing is written when it lists nothing. Every value arrives escaped. #}}
+{{ if items }}
+{{ if heading }}
+<tr>
+<td class="aeb-cell" style="padding-top: 8px;">
+<h2 class="aeb-heading aeb-heading-h2" style="font-size: 22px; line-height: 30px;">{{ heading }}</h2>
+</td>
+</tr>
+{{ /if }}
+{{ items }}
+<tr>
+<td class="aeb-cell aeb-text" style="padding-bottom: 8px;">
+<{{ level }} class="aeb-heading aeb-heading-h3" style="font-size: 18px; line-height: 26px; margin-bottom: 4px;"><a href="{{ url }}" target="_blank">{{ title }}</a></{{ level }}>
+{{ if meta }}<p style="margin-bottom: 4px;">{{ meta }}</p>{{ /if }}
+{{ if summary }}<p>{{ summary }}</p>{{ /if }}
+</td>
+</tr>
+{{ /items }}
+{{ /if }}

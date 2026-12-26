@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Compiler;
 
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 
 /**
  * Writes a campaign's plain-text part from the same blocks its HTML part is compiled from.
@@ -83,8 +84,25 @@ final class PlainText
             'email_button' => $value('label').': '.$value('url'),
             'email_image' => ($block['decorative'] ?? false) === true ? '' : '['.$value('alt').']',
             'email_divider' => self::DIVIDER,
+            'email_news', 'email_people', 'email_events' => self::content($block),
             default => '',
         };
+    }
+
+    /**
+     * A content block as text: its heading, then each item with its address. Empty when it lists nothing.
+     *
+     * @param  array<string, mixed>  $block  The block, its items filled in.
+     */
+    private static function content(array $block): string
+    {
+        $parts = array_map(
+            fn (array $item): string => implode("\n", array_filter([$item['title'], $item['meta'], $item['summary'], $item['url']], fn (string $line): bool => $line !== '')),
+            ContentSources::items($block),
+        );
+        $heading = is_string($block['heading'] ?? null) ? trim($block['heading']) : '';
+
+        return $parts === [] ? '' : implode("\n\n", $heading === '' ? $parts : [$heading, ...$parts]);
     }
 
     /**

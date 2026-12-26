@@ -111,6 +111,23 @@ return [
         'layout' => null,
     ],
 
+    // Where the News and People email sets read from. Each lists the entries picked, or else the
+    // newest of the sending site: `category_field` holds an entry's categories, which are entries of
+    // `category_collection`, and `summary_field` is shown under each title. A set whose collection
+    // does not exist is not offered. A host replaces any source, and gives Events one, with
+    // `ContentSources::register()` from its provider's `boot()`.
+    'content' => [
+        'news' => [
+            'collection' => 'posts',
+            'category_field' => 'post_categories',
+            'category_collection' => 'post_categories',
+            'summary_field' => 'description',
+        ],
+        'people' => [
+            'collection' => 'people',
+        ],
+    ],
+
     // The limits the add-on's generic preflight rules warn at, each a positive whole number:
     // `subject_max_length` and `preheader_max_length` in characters; `words_per_image`, the
     // fewest words of text each image should have beside it; and `image_max_bytes` and
