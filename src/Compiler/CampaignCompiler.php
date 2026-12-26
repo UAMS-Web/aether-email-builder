@@ -213,7 +213,7 @@ final readonly class CampaignCompiler
         return new CompiledCampaign(
             $tags($source->subject),
             $tags($source->preheader),
-            new CompiledEmail($tags($this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang)->html)),
+            new CompiledEmail($tags($this->compiler->document($source->template, $rows, $this->palette, $source->preheader, $source->subject, $source->lang, [$this->unsubscribe, ...$source->links->placeholders])->html)),
             $tags(PlainText::of($blocks, $source->brand, $this->unsubscribe, $source->webVersion)),
         );
     }

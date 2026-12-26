@@ -217,10 +217,11 @@ final class EmailCompiler
      * @param  string  $preheader  The preview text a mail client shows after the subject.
      * @param  string  $title  The document title.
      * @param  string  $lang  The language of the content, as a BCP 47 tag.
+     * @param  list<string>  $placeholders  The sending service's link placeholders, such as `[unsubscribe]`, kept byte for byte in every link.
      *
      * @throws InvalidArgumentException When the language tag is malformed.
      */
-    public function document(EmailTemplate $template, string $rows, EmailPalette $palette, string $preheader = '', string $title = '', string $lang = 'en'): CompiledEmail
+    public function document(EmailTemplate $template, string $rows, EmailPalette $palette, string $preheader = '', string $title = '', string $lang = 'en', array $placeholders = []): CompiledEmail
     {
         if (preg_match('/\A[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*\z/', $lang) !== 1) {
             throw new InvalidArgumentException("The email language '{$lang}' is not a language tag.");
@@ -239,8 +240,32 @@ final class EmailCompiler
             'palette' => $palette->light,
         ]);
 
-        // Write the light styles inline; the media queries stay in the head
-        return new CompiledEmail(new CssToInlineStyles()->convert($html, self::inlineCss($palette)));
+        // Write the light styles inline; the media queries stay in the head. The inliner saves the
+        // document through libxml, and an older libxml percent-escapes a link's brackets, so each
+        // placeholder link is put back as it was written
+        $inlined = new CssToInlineStyles()->convert($html, self::inlineCss($palette));
+
+        return new CompiledEmail(self::restorePlaceholders($inlined, $placeholders));
+    }
+
+    /**
+     * Put back every link whose address is a placeholder percent-escaped by libxml.
+     *
+     * libxml 2.9 escapes `[` and `]` in an `href` when it saves HTML, so `[unsubscribe]` comes out
+     * with `%5B` and `%5D` in place of its brackets and the sending service finds nothing to
+     * replace; libxml 2.11 and later leave it alone. A link is put back only when its whole address decodes to a placeholder, so a
+     * real address with escaped characters in it is untouched.
+     *
+     * @param  string  $html  The saved document.
+     * @param  list<string>  $placeholders  The placeholders, as written.
+     */
+    public static function restorePlaceholders(string $html, array $placeholders): string
+    {
+        return (string) preg_replace_callback('/(\shref=")([^"]*)(")/i', static function (array $match) use ($placeholders): string {
+            $written = html_entity_decode(rawurldecode($match[2]), ENT_QUOTES | ENT_HTML5);
+
+            return in_array($written, $placeholders, true) ? $match[1].e($written).$match[3] : $match[0];
+        }, $html);
     }
 
     /**
