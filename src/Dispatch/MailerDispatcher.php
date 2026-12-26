@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Dispatch;
 use Illuminate\Contracts\Mail\Mailer;
 use InvalidArgumentException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Mail\CampaignMail;
@@ -68,24 +69,53 @@ final readonly class MailerDispatcher implements CampaignDispatcher
             $messages[] = [$recipient, new CampaignMail($this->withLink($filled, $link), $record->sender, $link)];
         }
 
-        // Send one message to each recipient. A failure before the first has gone is a refusal;
-        // after it, some people have the email, so it is uncertain and says how many
+        // Send one message to each recipient. A recipient the mail server refuses by name, such as
+        // a mailbox that does not exist, is skipped and counted. Any other failure stops the send:
+        // a message may have been taken before its answer was lost, so it is uncertain, and it says
+        // how many went. A failure's text is kept without the addresses it may quote
         $sent = 0;
+        $rejected = 0;
         foreach ($messages as [$recipient, $mail]) {
             try {
                 $this->mailer->send($mail->to($recipient->email, $recipient->name === '' ? null : $recipient->name));
-            } catch (TransportExceptionInterface $transportException) {
-                $answer = "the mailer failed after {$sent} of ".count($messages).' messages: '.$transportException->getMessage();
+            } catch (UnexpectedResponseException $unexpectedResponseException) {
+                if ($unexpectedResponseException->getCode() === 421) {
+                    throw $this->stopped($record, $sent, count($messages), $unexpectedResponseException);
+                }
 
-                throw $sent === 0
-                    ? DispatchFailed::refused($this->service(), $record->id, $answer)
-                    : DispatchFailed::uncertain($this->service(), $record->id, $answer, $transportException);
+                $rejected++;
+
+                continue;
+            } catch (TransportExceptionInterface $transportException) {
+                throw $this->stopped($record, $sent, count($messages), $transportException);
             }
 
             $sent++;
         }
 
-        return new DispatchResult($this->service(), "mailer:{$record->id}", DispatchState::Sent, $sent);
+        if ($sent === 0) {
+            throw DispatchFailed::refused($this->service(), $record->id, "the mail server refused every one of the {$rejected} recipients.");
+        }
+
+        return new DispatchResult($this->service(), "mailer:{$record->id}", DispatchState::Sent, $sent, $rejected);
+    }
+
+    /**
+     * The failure of a send the mailer stopped partway, as uncertain, since the message in flight may have been taken.
+     *
+     * Its text names the mailer's exception and quotes its message with each address replaced.
+     *
+     * @param  SendRecord  $record  The send.
+     * @param  int  $sent  How many messages the mailer took.
+     * @param  int  $total  How many there were.
+     * @param  TransportExceptionInterface  $error  What the mailer said.
+     */
+    private function stopped(SendRecord $record, int $sent, int $total, TransportExceptionInterface $error): DispatchFailed
+    {
+        $text = (string) preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '[address]', $error->getMessage());
+
+        // The mailer's own exception is not chained, as the log would print its raw text
+        return DispatchFailed::uncertain($this->service(), $record->id, "the mailer stopped after {$sent} of {$total} messages, and the one in flight may have gone: ".$error::class.": {$text}");
     }
 
     /**

@@ -30,7 +30,7 @@ final readonly class SendRecord
      * @param  array<string, string>  $sharedValues  The values of the merge tags that are the same for every recipient, such as `site_name`, by handle.
      * @param  list<Recipient>  $recipients  A one-off send's recipients, which a list send has none of.
      *
-     * @throws InvalidArgumentException When the identifier is empty, a list identifier is empty, or the send has neither lists nor recipients.
+     * @throws InvalidArgumentException When the identifier is empty, a list identifier is empty, or the send has both lists and recipients or neither.
      */
     public function __construct(
         public string $id,
@@ -47,8 +47,8 @@ final readonly class SendRecord
             throw new InvalidArgumentException('A send record needs an identifier.');
         }
 
-        if (($listIds === [] && $recipients === []) || in_array('', array_map(trim(...), $listIds), true)) {
-            throw new InvalidArgumentException("The send record '{$id}' needs at least one list or recipient, and no empty list identifier.");
+        if (($listIds === []) === ($recipients === []) || in_array('', array_map(trim(...), $listIds), true)) {
+            throw new InvalidArgumentException("The send record '{$id}' needs lists or recipients, not both, and no empty list identifier.");
         }
     }
 

@@ -34,17 +34,20 @@ final readonly class Recipient
 
     /**
      * The first word of the name, for the `first_name` merge tag, or nothing.
+     *
+     * A name written `Last, First` gives the first word after the comma.
      */
     public function firstName(): string
     {
-        $words = preg_split('/\s+/', trim($this->name), 2);
+        $given = str_contains($this->name, ',') ? substr($this->name, strpos($this->name, ',') + 1) : $this->name;
+        $words = preg_split('/\s+/', trim($given), 2);
 
         return is_array($words) ? $words[0] : '';
     }
 
     /**
      * Read a pasted list of recipients: one per line or separated by commas or semicolons, each an
-     * address or `Name <address>`. Repeats of an address are dropped, case ignored, keeping the first.
+     * address or `Name <address>`, where the name may be `Last, First` as an address book copies it. Repeats of an address are dropped, case ignored, keeping the first.
      *
      * @param  string  $pasted  The pasted text.
      * @return list<self>
@@ -55,7 +58,7 @@ final readonly class Recipient
     {
         $recipients = [];
         $wrong = [];
-        foreach (preg_split('/[\r\n,;]+/', $pasted) ?: [] as $entry) {
+        foreach (self::entries($pasted) as $entry) {
             $entry = trim($entry);
             if ($entry === '') {
                 continue;
@@ -82,5 +85,51 @@ final readonly class Recipient
         }
 
         return array_values($recipients);
+    }
+
+    /**
+     * Split a paste into entries.
+     *
+     * A line break always separates entries, so an unclosed quote cannot swallow the rest of the paste.
+     * A semicolon separates them outside quotes and angle brackets, and so does a comma, but only once
+     * the entry so far holds an address, so `Doe, Pat <pat@example.org>`
+     * stays one entry while `pat@example.org, lee@example.org` is two.
+     *
+     * @param  string  $pasted  The pasted text.
+     * @return list<string>
+     */
+    private static function entries(string $pasted): array
+    {
+        $entries = [];
+        $current = '';
+        $quoted = false;
+        $bracketed = false;
+        foreach (mb_str_split($pasted) as $character) {
+            // Track quotes and angle brackets, inside which nothing separates
+            if ($character === '"' && ! $bracketed) {
+                $quoted = ! $quoted;
+            } elseif ($character === '<' && ! $quoted) {
+                $bracketed = true;
+            } elseif ($character === '>' && ! $quoted) {
+                $bracketed = false;
+            }
+
+            $separates = in_array($character, ["\r", "\n"], true)
+                || (! $quoted && ! $bracketed && ($character === ';' || ($character === ',' && str_contains($current, '@'))));
+            if ($separates) {
+                $entries[] = $current;
+                $current = '';
+                $quoted = false;
+                $bracketed = false;
+
+                continue;
+            }
+
+            $current .= $character;
+        }
+
+        $entries[] = $current;
+
+        return $entries;
     }
 }

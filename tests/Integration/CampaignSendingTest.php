@@ -394,7 +394,7 @@ it('dispatches a frozen send once and records the service’s answer', function 
     new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
 
     expect(array_map(fn (SendRecord $record): string => $record->id, $dispatcher->dispatched()))->toBe([$id])
-        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent', 'service' => 'Log', 'reference' => "log:{$id}"]);
+        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent', 'service' => 'Log', 'reference' => "log:{$id}", 'rejected' => 0]);
 });
 
 it('records a refusal or an uncertain answer, and never dispatches a send that already has an outcome', function (bool $uncertain, string $state): void {

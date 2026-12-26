@@ -35,9 +35,10 @@ The frozen send record, and nothing else. A dispatcher never reads the campaign 
 A result naming:
 
 - the service;
-- the service's reference for the send, such as Sendy's campaign identifier or the mailer's message identifier;
+- the service's reference for the send, such as Sendy's campaign title or the mailer's `mailer:<record>`;
 - the state the service reported: sent, scheduled or queued;
-- the number of recipients, when the service reports it.
+- the number of recipients, when the service reports it;
+- the number of recipients the service refused one by one, such as a mailbox that does not exist.
 
 The add-on writes the result to the send record. A send counts as sent only once a dispatcher has returned a result.
 
@@ -85,6 +86,15 @@ The `sending.dispatcher` config chooses one ([Reference](Reference.md)); a host 
 - **Unsubscribe.** Sendy writes each recipient's link into `[unsubscribe]` and adds the unsubscribe headers itself; its API sets no header, so the add-on cannot add or test them.
 - **Reference.** Sendy's answer names no campaign ID, so the dispatcher titles the campaign `<title> [send <record>]`, and that title is the reference by which the campaign is found in Sendy.
 - **Failures.** Sendy's documented refusals, an HTTP 4xx and a campaign only drafted are refused. An answer that may follow a created campaign (`Unable to create and send campaign`, `Unable to schedule campaign`, `Unable to calculate totals`), an unknown or empty answer, an HTTP 5xx and no answer at all are uncertain.
+
+**Mailer** (`MailerDispatcher`) sends a one-off send through the site's own Laravel mailer: one message to each recipient the record names. It is not yet a `sending.dispatcher` choice or reachable from the send action ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)).
+
+- **Audience.** The record's own recipients, each an address with an optional name. A record holds lists or recipients, never both; the mailer refuses a send to lists, and Sendy refuses a one-off send. `Recipient::parse()` reads a pasted list: one entry per line, or separated by semicolons or by commas, each an address or `Name <address>`, where the name may be `Last, First` as an address book copies it. It drops a repeated address (case ignored) and refuses the paste, naming each entry that is not an address.
+- **Sender.** From is the approved sender, and Reply-To its reply address.
+- **Merge tags.** Each message is filled for its recipient: `first_name` from the recipient's name (the word after the comma in `Last, First`), every other tag from the values frozen with the send. A message that uses a tag no longer registered is refused before anything is sent.
+- **Unsubscribe.** Each message carries the recipient's own link in place of `[unsubscribe]`, in both parts, and the `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers, which the add-on's unsubscribe route answers.
+- **Tracking.** None: the mailer tracks nothing.
+- **Failures.** A recipient the mail server refuses by name is skipped and counted; if it refused every one, the send is refused. Any other mailer failure, including a timeout on the first message, stops the send as uncertain, since the message in flight may have been taken; it says how many messages went, and the mail server's text is kept with each address replaced by `[address]`.
 
 **Log** (`LogDispatcher`) writes each send to the log, by its record, title, list count, schedule and tracking, and sends nothing. It is for tests and for a site with no sending service yet.
 
