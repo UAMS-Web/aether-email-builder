@@ -139,11 +139,13 @@ function siteCollections(array $collections, bool $keyed = false): CollectionRep
         }
 
         /**
+         * The structured collections: here, the site's pages.
+         *
          * @return IlluminateCollection<int, CollectionObject>
          */
         public function whereStructured(): IlluminateCollection
         {
-            return collect();
+            return collect(array_values(array_intersect_key($this->collections, ['pages' => true])));
         }
 
         public function additionalPreviewTargets(string $handle): string
@@ -256,7 +258,7 @@ it('adds the shipped collections beside the other collections of the site', func
         ->and($repository->handleExists('campaigns'))->toBeTrue()
         ->and($repository->handleExists('campaign_lists'))->toBeTrue()
         ->and($repository->handleExists('events'))->toBeFalse()
-        ->and($repository->whereStructured()->all())->toBe([])
+        ->and($repository->whereStructured()->all())->toBe([$pages])
         ->and($repository->findByMount('aeb-mount'))->toBe($pages)
         ->and($made instanceof CollectionObject ? $made->handle() : null)->toBe('events');
 });
