@@ -71,6 +71,8 @@ An approval then covers their values: changing one on the campaign, or on a list
 
 Name every field a rule reads. A rule runs when a campaign is approved, when it is sent and again when a scheduled send is due, so a value it blocks is caught then either way; naming the field is what makes a change from one allowed value to another need a new approval.
 
+A covered field that changes on a list while a scheduled send waits stops that send too, since the approval was given for the value before.
+
 When a send is due, a rule sees the campaign as it was frozen and the lists as they are now ([Dispatchers](Dispatchers.md#the-flow)).
 
 ## Reference
