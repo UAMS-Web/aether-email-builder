@@ -41,12 +41,14 @@ return [
 
     // The handle of the collection whose entries are campaigns. Each registered template is
     // served as one of its blueprints, so the collection's blueprint picker is the template
-    // picker. Create the collection in your site; the add-on supplies only its blueprints.
+    // picker. The add-on ships this collection; a site that has its own collection of the
+    // same handle uses that one instead, with the add-on's blueprints.
     'campaign_collection' => 'campaigns',
 
     // The handle of the collection whose entries register the sending service's lists: the
-    // list's ID in Sendy and its metadata, never its members. Create the collection in your
-    // site (localized if your sites own different lists); the add-on supplies its blueprint.
+    // list's ID in Sendy and its metadata, never its members. The add-on ships this
+    // collection in every site, so each site can hold its own lists; a site that has its own
+    // collection of the same handle uses that one instead, with the add-on's blueprint.
     'list_collection' => 'campaign_lists',
 
     // Templates your site adds beside the add-on's own, by handle, such as:
