@@ -105,7 +105,7 @@ The `sending.dispatcher` config chooses one ([Reference](Reference.md)); a host 
 
 - **Audience.** The record's Sendy list IDs, as `list_ids`.
 - **Tracking.** Aggregate-only sends Sendy's anonymous open and click tracking (`2`); per-recipient sends `1`.
-- **Schedule.** The time is given in `sending.sendy_timezone`, in Sendy's format (`January 4, 2027 9:05am`). Sendy schedules only on five-minute marks, so any other time is refused before Sendy is asked.
+- **Schedule.** This applies only to a record handed over before its time, which the add-on's own scheduled sends never are. The time is given in `sending.sendy_timezone`, in Sendy's format (`January 4, 2027 9:05am`). Sendy schedules only on five-minute marks, so any other time is refused before Sendy is asked.
 - **Merge tags.** Sendy holds the subscribers, so the app never sees a recipient's values. A tag mapped in `sending.sendy_merge_fields` becomes Sendy's tag for that field with the tag's fallback, such as `[FirstName,fallback=there]`. Any other tag is the same for every recipient, such as `{{ site_name }}`, and is filled once from the values frozen with the send, or gets its fallback. No `%%merge:` placeholder reaches Sendy.
 - **Unsubscribe.** Sendy writes each recipient's link into `[unsubscribe]` and adds the unsubscribe headers itself; its API sets no header, so the add-on cannot add or test them.
 - **Reference.** Sendy's answer names no campaign ID, so the dispatcher titles the campaign `<title> [send <record>]`, and that title is the reference by which the campaign is found in Sendy.
