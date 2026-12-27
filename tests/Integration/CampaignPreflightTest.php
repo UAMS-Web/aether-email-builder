@@ -7,6 +7,7 @@ use Statamic\Facades\Blink;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignSource;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
@@ -256,6 +257,18 @@ it('counts the words a reader sees, not the addresses of links and buttons', fun
     ];
 
     expect(preflightFindings(preflightCheck($blocks)))->toBe(['generic.image_text_ratio warning: The campaign has 1 image and 7 words of text, under the 50 words its images call for. Add text, or use fewer images.']);
+});
+
+it('warns when the compiled HTML is near the size at which Gmail cuts a message off', function (): void {
+    // Measure the email around the text, so each case lands where it means to
+    $blocks = fn (int $letters): array => [['type' => 'email_text', 'text' => str_repeat('a', $letters)]];
+    $empty = app(CampaignCompiler::class)->compileBlocks(preflightTemplate(), $blocks(1), preflightBrand(), 'Spring news', 'Clinic hours and more')->html->bytes - 1;
+    $near = (int) floor(CompiledEmail::CLIP_BYTES * CompiledEmail::NEAR_CLIP_SHARE);
+    $warning = fn (int $size): string => "generic.message_size warning: The email's HTML is {$size} KB. Gmail cuts a message off at about 102 KB and hides the rest, which ends with the unsubscribe link. Remove blocks, or split the campaign in two.";
+
+    expect(preflightFindings(preflightCheck($blocks($near - $empty - 1))))->toBe([])
+        ->and(preflightFindings(preflightCheck($blocks($near - $empty))))->toBe([$warning(91)])
+        ->and(preflightFindings(preflightCheck($blocks(150 * 1024 - $empty))))->toBe([$warning(150)]);
 });
 
 it('counts each character of Japanese or Chinese text as a word', function (): void {
