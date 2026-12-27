@@ -1446,12 +1446,12 @@ it('keeps a stopped send’s outcome, and logs it, when the email cannot be sent
     [, $id] = scheduledSend();
     config(['aether-email-builder.brand.default.postal_address' => null]);
     test()->travel(2)->days();
-    Log::spy();
+    $log = Log::spy();
 
     new DispatchCampaignSend($id)->handle(app(SendStore::class), recordingDispatcher(), sending());
 
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('blocked');
-    Log::shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
+    $log->shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
 })->with(['no address' => ['no address', 'warning'], 'mail down' => ['mail down', 'error']]);
 
 it('tells whoever scheduled a stopped send before its addresses are purged, which could fail', function (string $case): void {

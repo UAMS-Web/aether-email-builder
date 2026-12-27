@@ -185,7 +185,7 @@ function duePull(string $id): array
     $outcome = app(SendStore::class)->outcome($id) ?? [];
     $blockers = is_array($outcome['blockers'] ?? null) ? $outcome['blockers'] : [];
 
-    return ['state' => $outcome['state'] ?? null, 'messages' => collect($blockers)->where('rule', CampaignSending::CONTENT_WITHDRAWN)->pluck('message')->values()->all()];
+    return ['state' => $outcome['state'] ?? null, 'messages' => array_values(collect($blockers)->where('rule', CampaignSending::CONTENT_WITHDRAWN)->pluck('message')->all())];
 }
 
 /**
