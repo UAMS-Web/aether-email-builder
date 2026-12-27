@@ -40,3 +40,7 @@ Saving a campaign fails with a message like `The set 'email_image' is not one th
 ## Fixed
 
 Problems fixed in a release stay here, with the release that fixed them, instead of being deleted.
+
+### A scheduled campaign goes out at the wrong hour
+
+Fixed in v0.6.0. On a site whose `app.timezone` is not `UTC`, the send time was read as UTC, so with `America/Chicago` a campaign set for 9:00 AM went out at 3:00 AM or 4:00 AM. The time is now the one the **Send at** field shows. After the update, a campaign that is approved and has a send time needs approving again, and a send that is already waiting keeps the wrong hour: cancel it and send it again.
