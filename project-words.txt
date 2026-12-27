@@ -15,6 +15,7 @@
 # `endsection` is the Blade directive that closes a section of the campaign preview page, a name that cannot be reworded (aether-email-builder#17).
 # `Sendy` is the sending service whose unsubscribe placeholder the campaign footer defaults to, a name that cannot be reworded (aether-email-builder#17).
 # `DMARC` and `domainkey` name the DNS records the sender authentication rule looks up (`_dmarc.` and `._domainkey.`), names that cannot be reworded (aether-email-builder#18).
+# `beanstalkd` is the name of a Laravel queue driver the Dispatchers page lists, a name that cannot be reworded (aether-email-builder#103).
 absint
 ABSPATH
 acfcdt
@@ -68,6 +69,7 @@ backgrounded
 backgrounding
 backticked
 bcmath
+beanstalkd
 bepartofthecure
 blogdescription
 bloginfo

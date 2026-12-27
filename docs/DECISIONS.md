@@ -307,3 +307,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** The site keeping to create the list collection: two rules for two collections, and a step repeated on every site.
 
 **Residual.** The residuals recorded for the campaign collection on #93 apply to the list collection too. A site benefits only after a release and a lock update in the host.
+
+## 2026-12-26: The add-on holds every scheduled send itself and checks it again when it is due (#103)
+
+**Decision.** A scheduled list send waits in the site's queue until its time, as a scheduled one-off already did, and Sendy is then told to send at once. The job runs the preflight before dispatching, on the campaign as frozen and on the lists, settings and rules as they are; a blocker is recorded with its rule and authority, and nothing is dispatched. Scheduling is refused where the queue cannot hold the job. A waiting send is canceled on the campaign, which gives its approval back. A host names the campaign and list fields its rules read (`PreflightRules::covers()`), and an approval covers their values.
+
+**Why.** A list's standing can change between the approval and the send time, and only the add-on can run the host's rules. Checking the frozen campaign keeps what was approved and what is checked the same.
+
+**Rejected.** Handing a scheduled list send to Sendy at once, as before, and checking it only then: a change after the hand-over is not caught. Checking the campaign as it stands when due: an edit nobody approved could clear a blocker. Covering every host field in the approval without naming them: any edit, such as to a note, would void it.
+
+**Residual.** A scheduled send depends on a running queue worker, and goes out late when the worker was down. It no longer appears in Sendy before it goes out. A list send already handed to Sendy by an earlier release goes out from there unchecked.
