@@ -1,16 +1,17 @@
 A dispatcher hands a checked, compiled campaign to a sending service. This page is the contract every dispatcher keeps, so a host or a later release can add a service without changing the add-on, and the order in which the add-on's gate runs before any dispatcher is called.
 
-The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers, neither released yet: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy, mailer and log dispatchers, the approval step and the send action exist. Every send that goes out has a public [archive page](https://github.com/UAMS-Web/aether-email-builder#archive), one-off sends included ([#20](https://github.com/UAMS-Web/aether-email-builder/issues/20)).
+The contract was decided on [#14](https://github.com/UAMS-Web/aether-email-builder/issues/14). The add-on ships two dispatchers: the Sendy dispatcher ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)) and the Laravel mailer dispatcher ([#21](https://github.com/UAMS-Web/aether-email-builder/issues/21)). The `CampaignDispatcher` interface, the Sendy, mailer and log dispatchers, the approval step and the send action exist. Every send that goes out has a public [archive page](https://github.com/UAMS-Web/aether-email-builder#archive), one-off sends included ([#20](https://github.com/UAMS-Web/aether-email-builder/issues/20)).
 
 ## The flow
 
 A campaign reaches a dispatcher only through these steps, in this order. The gate belongs to the add-on, not to the dispatcher, so a dispatcher added later cannot skip it.
 
 1. **Preflight.** `CampaignPreflight` checks the saved campaign: the generic rules and every rule pack the host has added. Any blocker stops the send, and the person sees each one with its rule and authority, as on the preview page.
-2. **Approval.** Someone who has never saved the campaign approves it, as it stands, once its sending fields are complete. The approval covers exactly what a send would freeze: the compiled message, the Sendy list IDs or a one-off's pasted addresses, the sender's name and addresses, the send time, the tracking and the title. Any later change to them, in the campaign, the list registry or the config, voids it.
-3. **Freezing.** Sending writes the compiled subject, preheader, HTML and plain-text parts, the lists or a one-off's addresses, the sender, the send time and the tracking to a send record, and uses the approval up, so another send needs another approval. A later edit to the campaign cannot change what was sent.
-4. **Dispatch.** A queued job hands the send record to the chosen dispatcher. It runs once and is never retried: a send the service may have taken is checked in the service, not tried again.
-5. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record. A send whose job died before the answer stays marked as possibly sent. Once a one-off send has an outcome, whatever it is, its addresses are reduced to their count and hash, and the campaign's pasted addresses are removed when they are the ones that were sent.
+2. **Approval.** Someone who has never saved the campaign approves it, as it stands, once its sending fields are complete. The approval covers exactly what a send would freeze: the compiled message, the Sendy list IDs or a one-off's pasted addresses, the sender's name and addresses, the send time, the tracking and the title, and the values of any campaign and list fields the host names ([Preflight](Preflight.md#fields-an-approval-covers), since v0.5.0). Any later change to them, in the campaign, the list registry or the config, voids it.
+3. **Freezing.** Sending writes the compiled subject, preheader, HTML and plain-text parts, the lists or a one-off's addresses, the sender, the send time, the tracking and the named fields' values to a send record, and uses the approval up, so another send needs another approval. A later edit to the campaign cannot change what was sent.
+4. **Checking again when due.** The queued job runs the preflight once more, right before dispatching (since v0.5.0). It checks the campaign as it was frozen, with what its content blocks listed then, so an edit made since neither clears a blocker nor adds one, against the lists, the settings and the rules as they are now. A blocker stops the send. So does a campaign that has been deleted (`send.campaign_exists`), a sender removed from the approved senders or given another name or address (`send.sender_as_approved`), and a list that has been unpublished, deleted, given another Sendy ID or changed in a field the approval covers (`send.lists_as_approved`). The send record then says `blocked`, with each blocker's rule, message and authority. The approval is used up, so the campaign is approved again to be sent; a one-off keeps its pasted addresses.
+5. **Dispatch.** The job hands the send record to the chosen dispatcher. It runs once and is never retried: a send the service may have taken is checked in the service, not tried again.
+6. **Recording.** The add-on records the dispatcher's result, or its failure, on the send record. A send whose job died before the answer stays marked as possibly sent. Once a one-off send has an outcome, whatever it is, its addresses are reduced to their count and hash, and the campaign's pasted addresses are removed when they are the ones that were sent.
 
 ## What a dispatcher receives
 
@@ -21,7 +22,7 @@ The frozen send record, and nothing else. A dispatcher never reads the campaign 
 | Message | The compiled subject, preheader, HTML part and plain-text part, exactly as frozen. |
 | Audience | The service's own list identifiers for a list send (Sendy), or a set of addresses already filtered against suppression for a one-off send (the mailer). |
 | Sender | The from name and from address, taken from the approved sender list, and an optional reply-to address. No free-form from address reaches a dispatcher. |
-| Schedule | Send now, or a time to send. |
+| Schedule | Send now, or a time to send. The add-on holds a scheduled send itself and hands it over with no time once it is due, so a time reaches a dispatcher only when the job runs early. |
 | Tracking | Aggregate-only by default; per-recipient tracking only with a recorded justification ([#18](https://github.com/UAMS-Web/aether-email-builder/issues/18)). |
 
 ## What a dispatcher must do
@@ -61,24 +62,38 @@ It says which of two cases happened, because the person's next step differs:
 
 ## Approving and sending
 
-Three entry actions on a campaign carry the flow, each behind its own permission in the role editor's Email Builder group (a super user has all three):
+These entry actions on a campaign carry the flow. Approving and sending each have a permission in the role editor's Email Builder group, which a super user has:
 
 | Action | Permission | What it does |
 | --- | --- | --- |
 | **Approve campaign** | **Approve campaigns** (`approve campaigns`) | Approves the campaign as it stands. Refused to anyone who has saved it, while its sending fields are incomplete, and while it has a preflight blocker. |
 | **Reject campaign** | **Approve campaigns** | Rejects it with a reason. Refused to anyone who has saved it. |
 | **Recipients** | Editing the campaign | On a one-off campaign only: keeps the pasted addresses (one per line or separated by commas or semicolons, each an address or `Name <address>`), replacing any before; an empty paste removes them. They are kept apart from the campaign, so they never reach its files, and pasting counts as editing it, so the person who pastes cannot approve it. |
-| **Send campaign** | **Send campaigns** (`send campaigns`) | Freezes it and queues its dispatch. A scheduled one-off waits in the queue until its time. |
+| **Send campaign** | **Send campaigns** (`send campaigns`) | Freezes it and queues its dispatch. A scheduled campaign waits in the queue until its time. |
+| **Cancel scheduled send** | **Send campaigns** | Offered while a send waits for its time (since v0.5.0). The send does not go out, and its approval is given back, so an unchanged campaign can be sent again. |
 
-The send dialog lists each reason the campaign cannot go yet: no approval or a voided one, a missing or unpublished list, a list of another site, a list with no Sendy list ID, no approved sender, a one-off with no pasted addresses or with lists still named, replies to an author with no email address, a send time that has passed or cannot be read, and each preflight blocker with its rule and authority. Running it then is refused with the same reasons. Two sends of one campaign at once cannot both use its approval. The add-on records every user who saves a campaign; none of them can approve or reject it.
+The send dialog lists each reason the campaign cannot go yet: no approval or a voided one, a missing or unpublished list, a list of another site, a list with no Sendy list ID, no approved sender, a one-off with no pasted addresses or with lists still named, replies to an author with no email address, a send time that has passed or cannot be read, a send time the site's queue cannot hold a send until, and each preflight blocker with its rule and authority. Running it then is refused with the same reasons. Two sends of one campaign at once cannot both use its approval. The add-on records every user who saves a campaign; none of them can approve or reject it.
 
-Approvals and send records are JSON files on the filesystem disk the `sending.disk` config names (`local` by default), under `aether-email-builder/`. A send record holds the message, the Sendy list IDs or a one-off's addresses, the sender and what became of the send: `frozen`, `dispatching`, `sent`, `scheduled`, `queued`, `refused`, `uncertain`, `not_queued` (the queue refused the job, nothing was sent, and the approval stands) or `not_dispatched`. A list send's record holds no recipient address. A one-off's pasted addresses are kept under `recipients/` until its send, and its record holds them only until the send has an outcome; then only their count and hash remain. The outcome of a sent one-off also counts the recipients dropped by suppression and those the mail server refused.
+Approvals and send records are JSON files on the filesystem disk the `sending.disk` config names (`local` by default), under `aether-email-builder/`. A send record holds the message, the Sendy list IDs or a one-off's addresses, the sender and what became of the send: `frozen`, `dispatching`, `sent`, `scheduled`, `queued`, `refused`, `uncertain`, `blocked` (a rule stopped it when it was due), `canceled`, `not_queued` (the queue refused the job, nothing was sent, and the approval stands) or `not_dispatched`. A list send's record holds no recipient address. A one-off's pasted addresses are kept under `recipients/` until its send, and its record holds them only until the send has an outcome; then only their count and hash remain. The outcome of a sent one-off also counts the recipients dropped by suppression and those the mail server refused.
+
+### Scheduled sends
+
+Since v0.5.0 the add-on holds every scheduled send in the site's queue until its time, a list send included, and then has the service send it at once. Up to v0.4.0 a list send was handed to Sendy straight away and Sendy held it, so a change made after that was not caught. A scheduled send therefore does not appear in Sendy until it goes out, and it is canceled on the campaign, not in Sendy.
+
+This needs two things of the site:
+
+- **A queue that can hold a job.** The `database`, `redis` and `beanstalkd` drivers can. `sync`, `deferred`, `background` and `null` cannot, SQS holds a job for 15 minutes at most and not at all on a FIFO queue, and a `failover` connection can only when each connection it names can. Sending a scheduled campaign is refused where the default connection cannot hold it.
+- **A queue worker that is running.** Nothing goes out without one. When the worker is down at the send time, the campaign goes out when the worker starts again, however late, after the same check; cancel the send first if it should not.
+
+A check that cannot be made when the send is due, such as a DNS lookup that fails, stops the send as a blocker does. Nothing goes out, and the campaign is approved and sent again.
+
+A one-off scheduled under v0.4.0 or earlier still goes out from the queue after an upgrade, but it cannot be canceled on the campaign, and it is checked against the campaign as it is then, since that release did not keep the campaign's values.
 
 ## The dispatchers the add-on ships
 
 The `sending.dispatcher` config chooses one ([Reference](Reference.md)); a host that binds its own `CampaignDispatcher` overrides it.
 
-**Sendy** (`SendyDispatcher`) creates the campaign through Sendy's `/api/campaigns/create.php` on the installation the `signup` config names, and sends it at once or schedules it.
+**Sendy** (`SendyDispatcher`) creates the campaign through Sendy's `/api/campaigns/create.php` on the installation the `signup` config names, and sends it at once. It can schedule one too, for a send handed over before its time.
 
 - **Audience.** The record's Sendy list IDs, as `list_ids`.
 - **Tracking.** Aggregate-only sends Sendy's anonymous open and click tracking (`2`); per-recipient sends `1`.

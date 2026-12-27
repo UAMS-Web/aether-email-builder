@@ -33,6 +33,7 @@ use Statamic\Providers\AddonServiceProvider;
 use Statamic\Statamic;
 use Statamic\Tags\Tags;
 use UAMSWeb\Aether\EmailBuilder\Actions\ApproveCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\CancelScheduledSend;
 use UAMSWeb\Aether\EmailBuilder\Actions\PreviewCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
@@ -113,7 +114,7 @@ class ServiceProvider extends AddonServiceProvider
 
     /**
      * The entry actions: opening a campaign's preview page, mailing it as a test, keeping a
-     * one-off campaign's recipients, approving or rejecting it, and sending it.
+     * one-off campaign's recipients, approving or rejecting it, sending it, and canceling a scheduled send.
      *
      * @var list<class-string<Action>>
      */
@@ -124,6 +125,7 @@ class ServiceProvider extends AddonServiceProvider
         ApproveCampaign::class,
         RejectCampaign::class,
         SendCampaign::class,
+        CancelScheduledSend::class,
     ];
 
     /**
@@ -318,7 +320,7 @@ class ServiceProvider extends AddonServiceProvider
                     ->description(__('Approve or reject a campaign someone else wrote; nobody approves their own.'));
                 Permission::register(SendCampaign::PERMISSION)
                     ->label(__('Send campaigns'))
-                    ->description(__('Send an approved campaign to its lists.'));
+                    ->description(__('Send an approved campaign, or cancel its scheduled send.'));
             });
         });
 

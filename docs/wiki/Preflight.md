@@ -54,9 +54,26 @@ final class NoPatientListWithoutAuthorization implements PreflightRule
 // In the host's service provider
 public function boot(): void
 {
-    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice, new NoPatientListWithoutAuthorization);
+    $this->app->make(PreflightRules::class)->add(new NoPatientTemplateWithoutNotice, new NoPatientListWithoutAuthorization)
+        ->covers(lists: ['provenance', 'authorization_basis']);
 }
 ```
+
+## Fields an approval covers
+
+Since v0.5.0, `PreflightRules::covers()` names the campaign and list fields the host's rules read, by handle:
+
+```php
+$rules->covers(campaign: ['purpose'], lists: ['provenance', 'authorization_basis']);
+```
+
+An approval then covers their values: changing one on the campaign, or on a list the campaign goes to, voids the approval, and changing any other field does not. The send record keeps each value as it was at the send, under `fields`. Several packs can each name their own; the calls add up. A host that names none has the same approvals as before, and naming a field, or no longer naming it, voids the approvals already given.
+
+Name every field a rule reads. A rule runs when a campaign is approved, when it is sent and again when a scheduled send is due, so a value it blocks is caught then either way; naming the field is what makes a change from one allowed value to another need a new approval.
+
+A covered field that changes on a list while a scheduled send waits stops that send too, since the approval was given for the value before.
+
+When a send is due, a rule sees the campaign as it was frozen and the lists as they are now ([Dispatchers](Dispatchers.md#the-flow)).
 
 ## Reference
 

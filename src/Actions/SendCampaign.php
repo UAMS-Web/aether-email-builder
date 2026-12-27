@@ -73,6 +73,10 @@ final class SendCampaign extends CampaignAction
         $campaign = $this->offeredOn();
         $refusals = $campaign instanceof Entry ? app(CampaignSending::class)->sendRefusals($campaign) : [];
 
+        if ($refusals === [] && $campaign instanceof Entry && CampaignSending::isScheduled($campaign)) {
+            return __('This holds the campaign, as approved, until its send time. It is checked again then, and is not sent if a rule blocks it. It can be canceled until then.');
+        }
+
         return $refusals === []
             ? ($campaign instanceof Entry && CampaignSending::isOneOff($campaign)
                 ? __("This sends the campaign, as approved, to its :count pasted addresses, leaving out anyone who opted out of the site's email. It cannot be undone.", ['count' => count(app(CampaignSending::class)->recipients($campaign))])
