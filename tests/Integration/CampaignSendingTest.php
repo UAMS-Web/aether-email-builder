@@ -378,6 +378,19 @@ it('freezes a one-off send with its recipients and site, and holds any scheduled
     'list send scheduled' => ['lists', '2099-01-01T09:05:00+00:00', '2099-01-01T09:05:00+00:00'],
 ]);
 
+it('reads a saved send time in the application’s timezone, where Statamic saves it', function (string $timezone, string $saved, string $due): void {
+    Queue::fake();
+    config(['queue.default' => 'database', 'app.timezone' => $timezone]);
+    $campaign = sendingCampaign(['send_at' => $saved]);
+    sending()->approve($campaign, 'aeb-approver');
+
+    expect(frozenSend(sending()->send($campaign, 'aeb-sender'))->sendAt?->getTimestamp())->toBe(new DateTimeImmutable($due)->getTimestamp());
+})->with([
+    'central, winter' => ['America/Chicago', '2099-01-01 09:05', '2099-01-01T15:05:00+00:00'],
+    'UTC' => ['UTC', '2099-01-01 09:05', '2099-01-01T09:05:00+00:00'],
+    'a time naming its own offset' => ['America/Chicago', '2099-01-01T09:05:00+00:00', '2099-01-01T09:05:00+00:00'],
+]);
+
 it('refuses a scheduled send on a queue that cannot hold it until its time', function (string $connection, string $sendAt, bool $refused, string $audience): void {
     config([
         'queue.default' => $connection,
