@@ -134,7 +134,7 @@ The unsubscribe placeholder, which the sending service fills for a real send, is
 
 A test writes nothing: the campaign is not saved and no send is recorded. A campaign with preflight blockers can still be tested; one that does not compile is refused with the reason. When the mailer fails, the editor is told so plainly and the mailer's own error goes to the site's log.
 
-The action needs the **Send campaign test emails** permission (`send campaign test emails`, in the role editor's Email Builder group) as well as viewing the campaign; a super user has it. Each user may send ten tests an hour (`test_send.per_hour`); a test past the limit is refused with the minutes left, and one the mailer failed to send does not count. The action runs only on entries in the campaign collection.
+The action needs the **Send campaign test emails** permission (`send campaign test emails`, in the role editor's Email Builder group) as well as viewing the campaign; a super user has it. Each user may send ten tests an hour (`test_send.per_hour`); a test past the limit is refused with the minutes left, and one of which the mailer sent nothing does not count. When the mailer fails partway, the message says how many went, and the test counts. The action runs only on entries in the campaign collection.
 
 ```php
 // config/aether-email-builder.php

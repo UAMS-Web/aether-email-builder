@@ -19,6 +19,7 @@ use Statamic\Facades\Entry;
 use Statamic\Facades\User;
 use UAMSWeb\Aether\EmailBuilder\Actions\ApproveCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\CancelScheduledSend;
+use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
@@ -36,6 +37,7 @@ use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
+use UAMSWeb\Aether\EmailBuilder\Sending\Approval;
 use UAMSWeb\Aether\EmailBuilder\Sending\ApprovalStatus;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
@@ -254,12 +256,138 @@ it('cancels every send of a campaign that is waiting, and lists no send that goe
 });
 
 it('leaves a later decision on the campaign alone when it cancels', function (): void {
-    [$campaign] = scheduledSend();
-    sending()->reject($campaign, 'aeb-approver', 'Wrong date.');
+    [$campaign, $id] = scheduledSend();
+    $later = new Approval(ApprovalStatus::Rejected, 'aeb-approver', new DateTimeImmutable, 'Wrong date.', '');
+    app(SendStore::class)->decide(campaignKey($campaign), $later);
 
     sending()->cancel($campaign, 'aeb-sender');
 
-    expect(sending()->status($campaign))->toBe(ApprovalStatus::Rejected);
+    expect(sending()->status($campaign))->toBe(ApprovalStatus::Rejected)
+        ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('canceled');
+});
+
+it('cancels every waiting send of a campaign that is rejected, says so, and emails whoever scheduled it why', function (): void {
+    [$campaign, $first] = scheduledSend();
+    sending()->approve($campaign, 'aeb-approver');
+    $second = sending()->send($campaign, 'aeb-sender');
+    Mail::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
+
+    $message = (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
+
+    expect($message)->toBe('Campaign rejected. Its 2 waiting sends were canceled.')
+        ->and(array_map(static fn (string $id): mixed => app(SendStore::class)->outcome($id)['state'] ?? null, [$first, $second]))->toBe(['canceled', 'canceled'])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Rejected)
+        ->and(sending()->waitingSends($campaign))->toBe([]);
+    Mail::assertQueuedCount(2);
+    Mail::assertQueued(StoppedSendMail::class, fn (StoppedSendMail $mail): bool => $mail->hasTo('aeb-sender@example.test') && str_contains($mail->textPart(), '- It was rejected: Wrong date.'));
+});
+
+it('rejects a campaign whose send has started, and says that the send may still go out', function (bool $scheduled, string $state): void {
+    Queue::fake();
+    if ($scheduled) {
+        [$campaign, $id] = scheduledSend();
+    } else {
+        $campaign = sendingCampaign();
+        sending()->approve($campaign, 'aeb-approver');
+        $id = sending()->send($campaign, 'aeb-sender');
+    }
+
+    $held = Cache::lock(DispatchCampaignSend::lockName($id), 600);
+    $held->get();
+    if ($state === 'dispatching') {
+        app(SendStore::class)->dispatching($id);
+    }
+
+    test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
+
+    $message = (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
+    $held->release();
+
+    expect($message)->toBe('Campaign rejected. A send of it had already started, so it may still go out.')
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Rejected)
+        ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe($state);
+})->with(['scheduled' => true, 'sent at once' => false])->with(['held by its job' => 'frozen', 'being handed over' => 'dispatching']);
+
+it('cancels a campaign sent at once that still waits in the queue when it is rejected, and says nothing of one that ended', function (): void {
+    Queue::fake();
+    test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
+    $reject = static fn (EntryObject $campaign): string => (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
+    [$waiting, $ended] = [sendingCampaign(), sendingCampaign()];
+    $ids = [];
+    foreach ([$waiting, $ended] as $campaign) {
+        sending()->approve($campaign, 'aeb-approver');
+        $ids[] = sending()->send($campaign, 'aeb-sender');
+    }
+
+    new DispatchCampaignSend($ids[1])->handle(app(SendStore::class), recordingDispatcher(), sending());
+
+    expect($reject($waiting))->toBe('Campaign rejected. Its waiting send was canceled.')
+        ->and(app(SendStore::class)->outcome($ids[0])['state'] ?? null)->toBe('canceled')
+        ->and($reject($ended))->toBe('Campaign rejected.');
+});
+
+it('says in the reject dialog that a scheduled send is canceled as well, and nothing when none waits', function (): void {
+    [$campaign] = scheduledSend();
+    $dialog = static function (EntryObject $entry): string {
+        $action = new RejectCampaign;
+        $action->items(collect([$entry]));
+
+        return $action->warningText();
+    };
+
+    expect([$dialog($campaign), $dialog(sendingCampaign())])->toBe(['This also cancels its scheduled send.', '']);
+});
+
+it('refuses to reject a campaign while it is being sent, and frees it after a rejection', function (): void {
+    $campaign = sendingCampaign();
+    $name = 'aether-email-builder:campaign-send:'.campaignKey($campaign);
+    $held = Cache::lock($name, 600);
+    $held->get();
+
+    $refusal = sendRefusal(fn (): array => sending()->reject($campaign, 'aeb-approver', 'Wrong date.'));
+    $held->release();
+
+    expect($refusal->reasons)->toBe(['A send of this campaign is in progress. Try again in a moment.'])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Pending)
+        ->and(sending()->reject($campaign, 'aeb-approver', 'Wrong date.'))->toBe(['canceled' => 0, 'started' => 0])
+        ->and(Cache::lock($name, 5)->get())->toBeTrue();
+});
+
+it('does not dispatch a due send whose campaign was rejected after it was sent', function (): void {
+    [$campaign, $id] = scheduledSend();
+    app(SendStore::class)->decide(campaignKey($campaign), new Approval(ApprovalStatus::Rejected, 'aeb-approver', new DateTimeImmutable, 'Wrong date.', ''));
+    test()->travel(2)->days();
+    $dispatcher = recordingDispatcher();
+
+    $rules = array_map(static fn (Finding $finding): string => $finding->rule, sending()->dueBlockers($id, frozenSend($id)));
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    expect($rules)->toBe([CampaignSending::REJECTED])
+        ->and($dispatcher->dispatched())->toBe([])
+        ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('blocked');
+});
+
+it('says in the send dialog how many earlier sends are still waiting, and nothing when none is', function (): void {
+    [$campaign] = scheduledSend();
+    $dialog = static function () use ($campaign): string {
+        $action = new SendCampaign;
+        $action->items(collect([$campaign]));
+
+        return $action->warningText();
+    };
+
+    sending()->approve($campaign, 'aeb-approver');
+    $one = $dialog();
+    sending()->send($campaign, 'aeb-sender');
+    $two = $dialog();
+    sending()->cancel($campaign, 'aeb-sender');
+
+    expect($one)->toStartWith('An earlier send of this campaign is still waiting for its time, and it will go out as well. To replace it, run Cancel scheduled send first. This holds the campaign')
+        ->and($two)->toStartWith('2 earlier sends of this campaign are still waiting for their time, and they will go out as well.')
+        ->and($dialog())->not->toContain('waiting for');
 });
 
 it('refuses to cancel a send that is being dispatched, or while its campaign is being sent, and frees what it held', function (): void {
@@ -537,7 +665,7 @@ it('emails whoever scheduled a send when it is stopped at its time, with why, an
     'sent' => ['sent', null],
 ]);
 
-it('emails nobody about a stopped send that had no time set', function (): void {
+it('emails whoever sent a campaign at once when it is stopped, without calling it scheduled', function (): void {
     Mail::fake();
     Queue::fake();
     $user = sendingUser('aeb-sender', []);
@@ -548,7 +676,12 @@ it('emails nobody about a stopped send that had no time set', function (): void 
 
     new DispatchCampaignSend($id)->handle(app(SendStore::class), failingDispatcher(false), sending());
 
-    Mail::assertNothingOutgoing();
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(StoppedSendMail::class, fn (StoppedSendMail $mail): bool => $mail->hasTo('aeb-sender@example.test')
+        && str_starts_with($mail->textPart(), 'You sent the campaign "')
+        && str_contains($mail->textPart(), 'it was stopped before it went out. It was sent to nobody.')
+        && str_contains($mail->textPart(), 'Sendy refused it: Invalid API key')
+        && ! str_contains($mail->textPart(), 'was due to go out'));
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('refused');
 });
 
@@ -573,7 +706,7 @@ it('keeps a stopped send’s outcome, and logs it, when the email cannot be sent
     new DispatchCampaignSend($id)->handle(app(SendStore::class), recordingDispatcher(), sending());
 
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('blocked');
-    $log->shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
+    $log->shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'a campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
 })->with(['no address' => ['no address', 'warning'], 'mail down' => ['mail down', 'error']]);
 
 it('tells whoever scheduled a stopped send before its addresses are purged, which could fail', function (string $case): void {
@@ -647,7 +780,7 @@ it('emails whoever scheduled a send that may have gone out, to check the service
     });
 })->with(['the service gave no clear answer' => ['answer'], 'an error after the hand-over began' => ['error']]);
 
-it('emails nobody about an uncertain send that had no time set', function (string $case): void {
+it('emails whoever sent a campaign at once when it may have gone out, without calling it scheduled', function (string $case): void {
     Mail::fake();
     Queue::fake();
     $user = sendingUser('aeb-sender', []);
@@ -658,7 +791,11 @@ it('emails nobody about an uncertain send that had no time set', function (strin
 
     endUncertain($case, $id);
 
-    Mail::assertNothingOutgoing();
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(UncertainSendMail::class, fn (UncertainSendMail $mail): bool => $mail->hasTo('aeb-sender@example.test')
+        && str_starts_with($mail->textPart(), 'You sent the campaign "')
+        && str_contains($mail->textPart(), 'but this site could not confirm that it went out.')
+        && ! str_contains($mail->textPart(), 'was due to go out'));
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('uncertain');
 })->with(['answer', 'error']);
 
@@ -673,7 +810,7 @@ it('keeps an uncertain send’s outcome, and logs it, when the email cannot be s
     endUncertain($case, $id);
 
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('uncertain');
-    $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send may have gone out could not be sent') && ($context['send_record'] ?? null) === $id)->once();
+    $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'a campaign send may have gone out could not be sent') && ($context['send_record'] ?? null) === $id)->once();
 })->with(['answer', 'error']);
 
 it('emails once about an uncertain send that the queue failed while its first run was still going', function (): void {

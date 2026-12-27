@@ -337,3 +337,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** One email with a changed sentence: the two ask for opposite things, sending again or not. Repeating the service's answer: it is another system's text, and the send record and the log hold it.
 
 **Residual.** Where the queue fails a job that then finishes well, the email has gone out although the record ends as sent. Where that job then ends in a clear refusal, the email of #114 follows, which corrects the first. A job that gives up because another run holds the send is only logged.
+
+## 2026-12-27: Every send reports how it ended, and a rejection cancels what waits (#130, #131)
+
+**Decision.** The emails of #114 and #115 also go to the person who sends a campaign at once. Rejecting a campaign cancels its sends that still wait, scheduled or in the queue, and emails whoever made them the reason. The check made when a send is due also stops a campaign rejected since.
+
+**Why.** A send made at once also runs in the queue, so the person at the screen reads only that it was queued. A reviewer who rejects a campaign means that it should not go out.
+
+**Rejected.** Refusing to reject a campaign while a send waits: the reviewer may lack the permission to cancel one. Holding the rejection until a send that has started ends: nothing can take that send back, so the message says that it may still go out.
+
+**Residual.** A campaign sent at once, then approved and sent again, keeps no list of the earlier send. If that one is still queued when the campaign is rejected, the check when it is due stops it. If it is being handed over at that moment, the reviewer is not told.

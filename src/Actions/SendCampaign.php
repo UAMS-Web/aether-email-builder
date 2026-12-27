@@ -65,12 +65,26 @@ final class SendCampaign extends CampaignAction
     }
 
     /**
-     * Each reason it cannot be sent now, or what sending does.
+     * Whether an earlier send still waits, then each reason it cannot be sent now, or what sending does.
      */
     #[\Override]
     public function warningText(): string
     {
         $campaign = $this->offeredOn();
+        $waiting = $campaign instanceof Entry ? count(app(CampaignSending::class)->waitingSends($campaign)) : 0;
+
+        return $waiting === 0
+            ? $this->sendText($campaign)
+            : trans_choice('An earlier send of this campaign is still waiting for its time, and it will go out as well. To replace it, run Cancel scheduled send first.|:count earlier sends of this campaign are still waiting for their time, and they will go out as well. To replace them, run Cancel scheduled send first.', $waiting, ['count' => $waiting]).' '.$this->sendText($campaign);
+    }
+
+    /**
+     * Each reason a campaign cannot be sent now, or what sending it does.
+     *
+     * @param  Entry|null  $campaign  The campaign, or null when the action is offered on none.
+     */
+    private function sendText(?Entry $campaign): string
+    {
         $refusals = $campaign instanceof Entry ? app(CampaignSending::class)->sendRefusals($campaign) : [];
 
         if ($refusals === [] && $campaign instanceof Entry && CampaignSending::isScheduled($campaign)) {

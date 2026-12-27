@@ -91,7 +91,7 @@ it('refuses a rejection by someone who wrote or edited the campaign', function (
     $campaign = sendingCampaign();
     sending()->approve($campaign, 'aeb-approver');
 
-    expect(sendRefusal(fn () => sending()->reject($campaign, 'aeb-author', 'No.'))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.'])
+    expect(sendRefusal(fn (): array => sending()->reject($campaign, 'aeb-author', 'No.'))->reasons)->toBe(['You wrote or edited this campaign, so someone else must review it.'])
         ->and(sending()->status($campaign))->toBe(ApprovalStatus::Approved);
 });
 
@@ -163,7 +163,7 @@ it('refuses to send a campaign that is not approved, or was rejected', function 
 });
 
 it('refuses a rejection with no reason', function (): void {
-    expect(fn () => sending()->reject(sendingCampaign(), 'aeb-approver', '  '))->toThrow(InvalidArgumentException::class, 'Say why the campaign is rejected.');
+    expect(fn (): array => sending()->reject(sendingCampaign(), 'aeb-approver', '  '))->toThrow(InvalidArgumentException::class, 'Say why the campaign is rejected.');
 });
 
 it('refuses to send a campaign whose sending fields are incomplete, naming each', function (array $data, string $reason): void {

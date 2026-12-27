@@ -58,6 +58,18 @@ final class RejectCampaign extends CampaignAction
     }
 
     /**
+     * That a waiting send is canceled as well, or nothing when none waits.
+     */
+    #[\Override]
+    public function warningText(): string
+    {
+        $campaign = $this->offeredOn();
+        $waiting = $campaign instanceof Entry ? count(app(CampaignSending::class)->waitingSends($campaign)) : 0;
+
+        return $waiting === 0 ? '' : trans_choice('This also cancels its scheduled send.|This also cancels its :count scheduled sends.', $waiting, ['count' => $waiting]);
+    }
+
+    /**
      * Reject the campaign.
      *
      * @param  Collection<int, Entry>  $items  The one campaign entry.
@@ -71,8 +83,12 @@ final class RejectCampaign extends CampaignAction
     public function run($items, $values): string
     {
         $reason = $values['reason'] ?? null;
-        app(CampaignSending::class)->reject(self::campaign($items), self::userId(), is_string($reason) ? $reason : '');
+        $sends = app(CampaignSending::class)->reject(self::campaign($items), self::userId(), is_string($reason) ? $reason : '');
 
-        return __('Campaign rejected.');
+        return implode(' ', [
+            __('Campaign rejected.'),
+            ...($sends['canceled'] > 0 ? [trans_choice('Its waiting send was canceled.|Its :count waiting sends were canceled.', $sends['canceled'], ['count' => $sends['canceled']])] : []),
+            ...($sends['started'] > 0 ? [__('A send of it had already started, so it may still go out.')] : []),
+        ]);
     }
 }

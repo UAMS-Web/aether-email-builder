@@ -170,15 +170,26 @@ final class SendTestEmail extends Action
             throw new RuntimeException(__('The campaign does not compile, so no test was sent: :reason', ['reason' => $invalidArgumentException->getMessage()]), previous: $invalidArgumentException);
         }
 
-        // Send one message to each address, and count the test only once it has gone. A mailer
+        // Send one message to each address, and count the test once any of them has gone. A mailer
         // failure is logged in full and reported plainly, as its own text can name the mail host
         $mail = new TestCampaignMail($compiled, ServiceProvider::unsubscribePlaceholder());
+        $sent = 0;
         try {
             foreach ($recipients as $recipient) {
                 Mail::to($recipient)->send(clone $mail);
+                $sent++;
             }
         } catch (TransportExceptionInterface $transportException) {
             Log::error('A campaign test email could not be sent.', ['entry' => $entry->id(), 'exception' => $transportException]);
+
+            if ($sent > 0) {
+                RateLimiter::hit($key, 3600);
+
+                throw new RuntimeException(__(
+                    "The test went to the first :count of :total addresses, and then the site's mailer failed on :address. The addresses after it were not tried. The error is in the site's log.",
+                    ['count' => $sent, 'total' => count($recipients), 'address' => $recipients[$sent]],
+                ), previous: $transportException);
+            }
 
             throw new RuntimeException(__("The test could not be sent through the site's mailer. The error is in the site's log."), previous: $transportException);
         }

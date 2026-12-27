@@ -68,3 +68,11 @@ Problems fixed in a release stay here, with the release that fixed them, instead
 ### A scheduled campaign goes out at the wrong hour
 
 Fixed in v0.6.0. On a site whose `app.timezone` is not `UTC`, the send time was read as UTC, so with `America/Chicago` a campaign set for 9:00 AM went out at 3:00 AM or 4:00 AM. The time is now the one the **Send at** field shows. After the update, a campaign that is approved and has a send time needs approving again, and a send that is already waiting keeps the wrong hour: cancel it and send it again.
+
+### Nobody hears that a campaign was not sent
+
+Fixed in v0.6.0. When a campaign sent at once was stopped, refused by the sending service, or could not be confirmed, only the send record and the log said so. The person who ran **Send campaign** now gets an email, as the person who schedules a send does. See [Dispatchers](Dispatchers.md#scheduled-sends).
+
+### A rejected campaign goes out at its send time
+
+Fixed in v0.6.0. Rejecting a campaign left a send that was already waiting in place. It now cancels that send, and a send that comes due after a rejection is stopped.

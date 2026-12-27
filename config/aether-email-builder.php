@@ -219,7 +219,9 @@ return [
         // once when the send is frozen, or gets its fallback.
         'sendy_merge_fields' => [],
 
-        // The timezone a scheduled send's time is given to Sendy in.
+        // The timezone a send's time is given to Sendy in, when it is handed over before that time.
+        // The add-on holds a scheduled campaign until it is due and gives Sendy no time, so this
+        // does not change when a campaign goes out: that is read in `app.timezone`.
         'sendy_timezone' => env('AETHER_EMAIL_BUILDER_SENDY_TIMEZONE', 'America/Chicago'),
 
         // The approved senders a campaign is sent from, by a handle of your choosing, such as:
