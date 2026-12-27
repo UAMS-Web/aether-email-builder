@@ -152,13 +152,10 @@ final class EmailCompiler
      */
     public function header(BrandValues $brand, EmailPalette $palette): string
     {
-        // The name is written under the logo, so a logo that only says it again is left out of what a screen reader reads
-        $logoAlt = trim($brand->logoAlt);
-
         return self::render('aether-email-builder::email.header', [
             'site_name' => e($brand->siteName),
             'logo_url' => $brand->logoUrl === null ? '' : e(self::url($brand->logoUrl, ['http', 'https'])),
-            'logo_alt' => $logoAlt === trim($brand->siteName) ? '' : e($logoAlt),
+            'logo_alt' => e($brand->logoAltBesideName()),
             'parent_name' => e($brand->parentName ?? ''),
             'parent_logo_url' => $brand->parentLogoUrl === null ? '' : e(self::url($brand->parentLogoUrl, ['http', 'https'])),
             'palette' => $palette->light,

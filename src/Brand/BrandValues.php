@@ -52,4 +52,16 @@ final readonly class BrandValues
         // A line of only spaces is no address, whichever resolver gave it
         return array_filter($this->postalAddress, fn (string $line): bool => trim($line) !== '') !== [];
     }
+
+    /**
+     * The logo's alternative text where the site's name stands under it as text.
+     *
+     * Empty when the text is blank or only the name, so a screen reader does not read the name twice.
+     */
+    public function logoAltBesideName(): string
+    {
+        $alt = trim($this->logoAlt);
+
+        return $alt === trim($this->siteName) ? '' : $alt;
+    }
 }

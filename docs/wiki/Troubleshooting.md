@@ -47,6 +47,12 @@ Saving a campaign fails with a message like `The set 'email_image' is not one th
 
 **Fix:** start a queue worker. For a stopped send, fix what the rules name, or what the service refused, then approve and send the campaign again. When `uncertain` is true, look in the sending service first, so nobody gets the campaign twice. See [Dispatchers](Dispatchers.md#scheduled-sends).
 
+## Every approved campaign needs approving again after an update
+
+**Cause:** an approval covers the compiled email. An update that changes the HTML of every email, as v0.6.0 does, voids each approval that has not been used for a send yet.
+
+**Fix:** approve those campaigns again. A send that is already waiting is not affected: it goes out as it was approved.
+
 ## Preflight blocks the sender's domain
 
 Preflight lists `generic.sender_authentication`, for example `No DKIM selector is configured for example.org, so its DKIM key cannot be checked.`
