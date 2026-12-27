@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -32,9 +33,9 @@ final readonly class AltText implements PreflightRule
             $alt = $block['alt'] ?? null;
             $text = $block['text'] ?? null;
             if ($type === 'email_image' && ($block['decorative'] ?? false) !== true && (! is_string($alt) || trim($alt) === '')) {
-                $findings[] = "Block {$index}, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.";
+                $findings[] = BlockNumber::label($index).', an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.';
             } elseif ($type === 'text' && is_string($text) && preg_match('#<\s*img\b#i', $text) === 1) {
-                $findings[] = "Block {$index}'s rich text holds an image. Remove it and add the image as an image block with alternative text.";
+                $findings[] = BlockNumber::label($index)."'s rich text holds an image. Remove it and add the image as an image block with alternative text.";
             }
         }
 

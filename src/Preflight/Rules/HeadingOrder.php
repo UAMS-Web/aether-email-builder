@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
@@ -33,7 +34,7 @@ final readonly class HeadingOrder implements PreflightRule
                 if ($previous !== null && $level > $previous + 1) {
                     $findings[] = Finding::warning(
                         self::ID,
-                        "Block {$index}, a level {$level} heading, follows a level {$previous} heading. Use level ".($previous + 1).' so a screen reader user does not miss a level.',
+                        BlockNumber::label($index).", a level {$level} heading, follows a level {$previous} heading. Use level ".($previous + 1).' so a screen reader user does not miss a level.',
                         'WCAG 2.1 success criterion 1.3.1 (Info and Relationships), level A',
                     );
                 }

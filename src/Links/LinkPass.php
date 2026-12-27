@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Links;
 
 use RuntimeException;
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 
 /**
@@ -45,7 +46,7 @@ final class LinkPass
                     self::HREF,
                     fn (array $match): string => $match[1].$match[2].e(self::url(html_entity_decode($match[3], ENT_QUOTES | ENT_HTML5), $settings)).$match[2],
                     $block['text'],
-                ) ?? throw new RuntimeException('The links in block '.$index.' could not be read: '.preg_last_error_msg().'.');
+                ) ?? throw new RuntimeException('The links in block '.BlockNumber::of($index).' could not be read: '.preg_last_error_msg().'.');
             }
 
             // A button: rewrite its address, tagging it unless the block opts out

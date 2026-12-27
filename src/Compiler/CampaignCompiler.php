@@ -247,7 +247,7 @@ final readonly class CampaignCompiler
             // Read a set's values as they were saved, and keep a text chunk as it is
             $block = $block instanceof Values ? $block->toRawArray() : $block;
             if (! is_array($block)) {
-                throw new InvalidArgumentException("Block {$index} of the campaign content is not a block.");
+                throw new InvalidArgumentException(BlockNumber::label($index).' of the campaign content is not a block.');
             }
 
             /** @var array<string, mixed> $block */
@@ -293,7 +293,7 @@ final readonly class CampaignCompiler
         // Find the asset in the container
         $asset = Asset::find("{$container}::{$path}");
         if (! $asset instanceof AssetObject) {
-            throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}', which is not in the asset container '{$container}'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
+            throw new InvalidArgumentException(BlockNumber::label($index).", an image, uses '{$path}', which is not in the asset container '{$container}'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
         }
 
         // Show it at the column width, or narrower when the image is, keeping its shape
@@ -309,7 +309,7 @@ final readonly class CampaignCompiler
         if ($animated || in_array(strtolower((string) $asset->extension()), ['gif', 'svg'], true)) {
             $url = $asset->absoluteUrl();
             if (! is_string($url) || $url === '') {
-                throw new InvalidArgumentException("Block {$index}, an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
+                throw new InvalidArgumentException(BlockNumber::label($index).", an image, uses '{$path}' in the asset container '{$container}', which has no public URL. Give the container a public URL, or name one that has.");
             }
 
             return [...$sized, 'url' => $url, 'srcset' => null];

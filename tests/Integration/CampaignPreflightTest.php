@@ -142,10 +142,10 @@ it('blocks each image with no alternative text, and an image in rich text, even 
     ];
 
     expect(preflightFindings(preflightCheck($blocks)))->toBe([
-        'campaign.compiles blocker: Block 3, an image, has no alternative text.',
-        'generic.alt_text blocker: Block 3, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.',
+        'campaign.compiles blocker: Block 4, an image, has no alternative text.',
         'generic.alt_text blocker: Block 4, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.',
-        "generic.alt_text blocker: Block 5's rich text holds an image. Remove it and add the image as an image block with alternative text.",
+        'generic.alt_text blocker: Block 5, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.',
+        "generic.alt_text blocker: Block 6's rich text holds an image. Remove it and add the image as an image block with alternative text.",
     ]);
 });
 
@@ -220,7 +220,7 @@ it('warns when a heading skips a level going down', function (): void {
     $blocks = [$heading('h1'), $heading('h3'), $heading('h2'), $heading('h1'), $heading('h2'), $heading('h3'), ...array_slice(preflightBlocks(), 1)];
 
     expect(preflightFindings(preflightCheck($blocks)))->toBe([
-        'generic.heading_order warning: Block 1, a level 3 heading, follows a level 1 heading. Use level 2 so a screen reader user does not miss a level.',
+        'generic.heading_order warning: Block 2, a level 3 heading, follows a level 1 heading. Use level 2 so a screen reader user does not miss a level.',
     ]);
 });
 
