@@ -142,6 +142,8 @@ final class EmailCompiler
     /**
      * The header row: the sending site's logo lockup and name, and its parent entity's lockup.
      *
+     * The logo's alternative text is written empty when it is blank or is the site's name.
+     *
      * @param  BrandValues  $brand  The sending site's brand values.
      * @param  EmailPalette  $palette  The colors to use.
      * @return string The row.
@@ -150,10 +152,13 @@ final class EmailCompiler
      */
     public function header(BrandValues $brand, EmailPalette $palette): string
     {
+        // The name is written under the logo, so a logo that only says it again is left out of what a screen reader reads
+        $logoAlt = trim($brand->logoAlt);
+
         return self::render('aether-email-builder::email.header', [
             'site_name' => e($brand->siteName),
             'logo_url' => $brand->logoUrl === null ? '' : e(self::url($brand->logoUrl, ['http', 'https'])),
-            'logo_alt' => e($brand->logoAlt !== '' ? $brand->logoAlt : $brand->siteName),
+            'logo_alt' => $logoAlt === trim($brand->siteName) ? '' : e($logoAlt),
             'parent_name' => e($brand->parentName ?? ''),
             'parent_logo_url' => $brand->parentLogoUrl === null ? '' : e(self::url($brand->parentLogoUrl, ['http', 'https'])),
             'palette' => $palette->light,
@@ -451,6 +456,8 @@ final class EmailCompiler
     /**
      * The light styles, which are written inline on every element they match.
      *
+     * An image's color and font are its alternative text's, which a client that blocks images shows in its place.
+     *
      * @param  EmailPalette  $palette  The colors.
      */
     private static function inlineCss(EmailPalette $palette): string
@@ -468,8 +475,8 @@ final class EmailCompiler
             .aeb-button-cell { background-color: {$c['button']}; border-radius: 4px; }
             .aeb-button-link { background-color: {$c['button']}; border: 12px solid {$c['button']}; border-left-width: 24px; border-right-width: 24px; border-radius: 4px; color: {$c['button_text']}; display: inline-block; font-family: {$font}; font-size: 16px; font-weight: bold; line-height: 20px; text-decoration: none; }
             .aeb-divider { border-top: 1px solid {$c['divider']}; font-size: 1px; line-height: 1px; }
-            .aeb-image { border: 0; display: block; height: auto; max-width: 100%; }
-            .aeb-logo { border: 0; display: block; height: auto; margin: 0 0 8px 0; max-width: 100%; }
+            .aeb-image { border: 0; color: {$c['text']}; display: block; font-family: {$font}; font-size: 16px; height: auto; line-height: 24px; max-width: 100%; }
+            .aeb-logo { border: 0; color: {$c['text']}; display: block; font-family: {$font}; font-size: 16px; height: auto; line-height: 24px; margin: 0 0 8px 0; max-width: 100%; }
             .aeb-site-name { color: {$c['heading']}; font-family: {$font}; font-size: 18px; font-weight: bold; line-height: 24px; margin: 0; }
             .aeb-parent { color: {$c['text']}; font-family: {$font}; font-size: 14px; line-height: 20px; margin: 4px 0 0 0; }
             .aeb-footer-text { color: {$c['text']}; font-family: {$font}; font-size: 13px; line-height: 20px; margin: 0 0 12px 0; }
@@ -495,7 +502,7 @@ final class EmailCompiler
         return implode("\n", [
             ':root { color-scheme: light dark; supported-color-schemes: light dark; }',
             '@media only screen and (max-width: 620px) { .aeb-container { width: 100% !important; } .aeb-column { max-width: 100% !important; width: 100% !important; } .aeb-cell { padding-left: 16px !important; padding-right: 16px !important; } }',
-            self::DARK_MEDIA_QUERY." { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } .aeb-site-name { color: {$d['heading']} !important; } .aeb-parent, .aeb-footer-text { color: {$d['text']} !important; } .aeb-footer-text a { color: {$d['link']} !important; } }",
+            self::DARK_MEDIA_QUERY." { .aeb-background { background-color: {$d['background']} !important; } .aeb-surface { background-color: {$d['surface']} !important; } .aeb-text, .aeb-image, .aeb-logo { color: {$d['text']} !important; } .aeb-text a { color: {$d['link']} !important; } .aeb-heading { color: {$d['heading']} !important; } .aeb-button-cell { background-color: {$d['button']} !important; } .aeb-button-link { background-color: {$d['button']} !important; border-color: {$d['button']} !important; color: {$d['button_text']} !important; } .aeb-divider { border-top-color: {$d['divider']} !important; } .aeb-site-name { color: {$d['heading']} !important; } .aeb-parent, .aeb-footer-text { color: {$d['text']} !important; } .aeb-footer-text a { color: {$d['link']} !important; } }",
         ]);
     }
 }

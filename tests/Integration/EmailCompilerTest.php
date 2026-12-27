@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use UAMSWeb\Aether\EmailBuilder\Brand\BrandValues;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CompiledEmail;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\EmailPalette;
@@ -207,6 +208,22 @@ it('writes each palette value inline, and keeps only media queries in the head',
 
     expect($html)->toContain('class="aeb-cell aeb-text" style="padding: 0 32px; overflow-wrap: anywhere; word-break: break-word; color: #000000;')
         ->and(trim((string) preg_replace('/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/', '', $style)))->toBe(':root { color-scheme: light dark; supported-color-schemes: light dark; }');
+});
+
+it('gives the alternative text of a blocked image the text color and font, in light and in dark mode', function (): void {
+    $compiler = new EmailCompiler;
+    $palette = EmailPalette::fromConfig(null);
+    $header = $compiler->header(new BrandValues(siteName: 'Example Health', logoUrl: 'https://example.com/logo.png', logoAlt: 'A blue tree'), $palette);
+    $image = $compiler->rows(newsletterTemplate(), [['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => 'A photo']], $palette);
+    $html = $compiler->document(newsletterTemplate(), $header.$image, $palette)->html;
+
+    foreach (['aeb-logo', 'aeb-image'] as $class) {
+        expect(preg_match('/<img class="'.$class.'"[^>]*style="([^"]*)"/', $html, $match))->toBe(1)
+            ->and($match[1] ?? '')->toContain('color: #1f2937;')
+            ->and($match[1] ?? '')->toContain('font-family: Arial, Helvetica, sans-serif;');
+    }
+
+    expect($html)->toContain('.aeb-text, .aeb-image, .aeb-logo { color: #e4e4e7 !important; }');
 });
 
 it('measures the compiled size in bytes', function (): void {
