@@ -12,7 +12,7 @@ A content set lists posts, people or events under a heading, each linked by its 
 
 The content is read when the campaign is compiled, so it is part of what is approved and frozen for the send. Where it comes from is the `content` config, or a source the host registers with `ContentSources::register()`; see [Reference](Reference.md). A set with no source is not offered to editors, which is so for events until the host registers one.
 
-Since v0.6.0 a scheduled send asks again, when it is due, whether what it lists is still public, and does not go out if an item is not. The default sources answer this. **A host's own source answers only if it is changed to**: until then it works as before, and its items are not checked when the send is due. Two changes do it:
+Since v0.6.0 a scheduled send asks again, when it is due, whether what it lists is still public, and does not go out if an item is not. The default sources answer this by whether the entry is published on the sending site. They do not read page protection, here or when they list, so a site that protects pages registers its own source. **A host's own source answers only if it is changed to**: until then it works as before, and its items are not checked when the send is due. Two changes do it:
 
 - Give each `ContentItem` an `id`, whatever the source can find the item by later, such as an entry ID.
 - Implement `ChecksListedContent` in place of `ContentSource`, which adds one method. It says whether that one item is still public, by the same rules `select()` applies, and not whether the set would list it today.

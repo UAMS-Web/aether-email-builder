@@ -1453,3 +1453,29 @@ it('keeps a stopped send’s outcome, and logs it, when the email cannot be sent
     expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('blocked');
     Log::shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
 })->with(['no address' => ['no address', 'warning'], 'mail down' => ['mail down', 'error']]);
+
+it('tells whoever scheduled a stopped send before its addresses are purged, which could fail', function (string $case): void {
+    [, $id] = scheduledSend(['audience' => 'addresses', 'lists' => []]);
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    if ($case === 'blocked') {
+        config(['aether-email-builder.brand.default.postal_address' => null]);
+    }
+
+    $held = null;
+    Mail::shouldReceive('to')->once()->andReturnUsing(function () use (&$held, $id): never {
+        $held = app(SendStore::class)->record($id) instanceof SendRecord;
+
+        throw new RuntimeException('The mailer is down.');
+    });
+    test()->travel(2)->days();
+    $job = new DispatchCampaignSend($id);
+    if ($case === 'failed') {
+        $job->failed(new RuntimeException('The rule failed.'));
+    } else {
+        $job->handle(app(SendStore::class), failingDispatcher(false), sending());
+    }
+
+    expect($held)->toBeTrue()
+        ->and(app(SendStore::class)->record($id))->toBeNull();
+})->with(['blocked', 'refused', 'failed']);

@@ -95,6 +95,12 @@ final class DispatchCampaignSend implements ShouldQueue
     {
         $store = app(SendStore::class);
         $state = $store->outcome($this->sendId)['state'] ?? null;
+
+        // Tell first, since recording it below can fail too and nothing runs this again
+        if ($state === 'frozen') {
+            app(StoppedSendNotice::class)->stopped($this->sendId, [__("The send could not be checked or handed over because of an error. The site's log says what it was.")]);
+        }
+
         if ($state === 'frozen' || $state === 'dispatching') {
             $store->jobFailed($this->sendId, $exception);
         }
@@ -102,10 +108,6 @@ final class DispatchCampaignSend implements ShouldQueue
         if ($state !== null) {
             // A send that was never handed over went to nobody, so the campaign keeps its addresses
             $store->purgeRecipients($this->sendId, keepPasted: $state === 'frozen');
-        }
-
-        if ($state === 'frozen') {
-            app(StoppedSendNotice::class)->stopped($this->sendId, [__("The send could not be checked or handed over because of an error. The site's log says what it was.")]);
         }
     }
 
@@ -131,30 +133,29 @@ final class DispatchCampaignSend implements ShouldQueue
         $blockers = $sending->dueBlockers($this->sendId, $record);
         if ($blockers !== []) {
             $store->blocked($this->sendId, $blockers);
+            // Before the purge: were that to fail, this job would not run again to tell anyone
+            app(StoppedSendNotice::class)->stopped($this->sendId, array_map(static fn (Finding $finding): string => $finding->message, $blockers));
             $store->purgeRecipients($this->sendId, keepPasted: true);
             Log::error('A campaign send was not dispatched: preflight blocked it when it was due.', ['send_record' => $this->sendId, 'rules' => array_map(static fn (Finding $finding): string => $finding->rule, $blockers)]);
-            app(StoppedSendNotice::class)->stopped($this->sendId, array_map(static fn (Finding $finding): string => $finding->message, $blockers));
 
             return;
         }
 
         $store->dispatching($this->sendId);
-        $refusal = null;
 
         try {
             $store->dispatched($this->sendId, $dispatcher->dispatch($record->whenDue()));
         } catch (DispatchFailed $dispatchFailed) {
             $store->failed($this->sendId, $dispatchFailed);
-            $refusal = $dispatchFailed->uncertain ? null : __(':service refused it: :answer', ['service' => $dispatchFailed->service, 'answer' => $dispatchFailed->answer]);
+            // One the service may have taken is not called stopped: a person must look in the service
+            if (! $dispatchFailed->uncertain) {
+                app(StoppedSendNotice::class)->stopped($this->sendId, [__(':service refused it: :answer', ['service' => $dispatchFailed->service, 'answer' => $dispatchFailed->answer])]);
+            }
+
             Log::error('A campaign send failed.', ['send_record' => $this->sendId, 'service' => $dispatchFailed->service, 'uncertain' => $dispatchFailed->uncertain, 'exception' => $dispatchFailed]);
         }
 
         // The send has an outcome, so its addresses are no longer needed
         $store->purgeRecipients($this->sendId);
-
-        // One the service may have taken is not called stopped: a person must look in the service
-        if ($refusal !== null) {
-            app(StoppedSendNotice::class)->stopped($this->sendId, [$refusal]);
-        }
     }
 }

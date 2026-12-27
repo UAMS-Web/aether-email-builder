@@ -240,7 +240,7 @@ final readonly class EntriesSource implements ChecksListedContent
             $date = $date->copy()->setTimezone(Statamic::displayTimezone());
         }
 
-        return new ContentItem(trim($title), $url, $summary, $date instanceof DateTimeInterface ? $date->format('F j, Y') : '', is_string($id = $entry->id()) ? $id : '');
+        return new ContentItem(trim($title), $url, $summary, $date instanceof DateTimeInterface ? $date->format('F j, Y') : '', is_string($id = $entry->id()) || is_int($id) ? (string) $id : '');
     }
 
     /**

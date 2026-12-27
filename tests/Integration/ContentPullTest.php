@@ -26,6 +26,7 @@ use UAMSWeb\Aether\EmailBuilder\Content\ContentItem;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSelection;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSource;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
+use UAMSWeb\Aether\EmailBuilder\Content\EntriesSource;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
@@ -612,3 +613,26 @@ it('sends a due send whose source answers nothing about its items, and stops one
         ? ['state' => 'blocked', 'messages' => ["What block 0 lists could not be checked with the source of 'email_events'."]]
         : ['state' => 'sent', 'messages' => []]);
 })->with(['kept' => false, 'removed' => true]);
+
+it('keeps the identifier of an entry whose driver numbers them, so it can be asked about later', function (): void {
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->id(7);
+    $entry->collection('posts');
+    $entry->locale('default');
+    $entry->slug('numbered');
+    $entry->date('2026-01-01');
+    $entry->data(['title' => 'Numbered']);
+    Entry::partialMock()->shouldReceive('find')->with('7')->andReturn($entry);
+    $site = Site::get('default');
+    if (! $site instanceof SendingSite) {
+        throw new RuntimeException('There is no site.');
+    }
+
+    $items = new EntriesSource('posts')->select(['picks' => ['7']], $site)->items;
+
+    expect(array_map(static fn (ContentItem $item): string => $item->id, $items))->toBe(['7']);
+});
