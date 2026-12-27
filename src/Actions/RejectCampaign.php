@@ -19,7 +19,7 @@ final class RejectCampaign extends CampaignAction
      *
      * @var string
      */
-    protected $icon = 'close';
+    protected $icon = 'x';
 
     /**
      * The action's name in the Control Panel.

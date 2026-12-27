@@ -28,7 +28,7 @@ final class SendCampaign extends CampaignAction
      *
      * @var string
      */
-    protected $icon = 'mail-send';
+    protected $icon = 'mail-check';
 
     /**
      * Mark it as an action that cannot be undone.
