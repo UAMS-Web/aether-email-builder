@@ -34,7 +34,7 @@ Open the **Campaigns** collection and create an entry. When the collection has m
 
 - **Title**: a name for the campaign in the Control Panel.
 - **Subject** and **Preheader**: what the inbox shows. The preheader is the short line after the subject.
-- **Content**: add blocks with the field's set picker. Newsletter offers a heading, text, a button, an image, a divider and a spacer.
+- **Content**: add blocks with the field's set picker. Newsletter offers a heading, text, a button, an image, a divider and a spacer. It also offers News and People where the site has the collections they read (`posts` and `people` by default), and Events once the site registers a source for it.
 
 The text block takes bold, italic, links and lists. An image block needs an image address and its alternative text, and a button needs a label and an address; the entry will not save without them. A button's address must be an absolute `http`, `https` or `mailto` address, and an image's an `http` or `https` one; any other stops the campaign compiling, which the preview reports as a blocker.
 

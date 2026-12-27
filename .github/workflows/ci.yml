@@ -90,9 +90,10 @@ jobs:
       mutate-ignore: true
       mutate-paths: src
       # Reports, per test file a pull request changes, how it fares against the base branch's
-      # source. It never gates. `tests/Unit` boots nothing; no other directory is measured yet.
+      # source. It never gates. `tests/Unit` boots nothing, and `tests/Integration` boots Testbench;
+      # `tests/Feature` needs a host application and stays out.
       changed-tests: true
-      changed-tests-paths: tests/Unit
+      changed-tests-paths: tests/Unit tests/Integration
       # Screenshots of the golden compiled emails at two widths in light and dark mode, compared with
       # the baselines in tests/Browser/screenshots (`npm run test:browser`). The chain runs it on
       # `ubuntu-latest`, the image the baselines are made on; `browser-baselines.yml` refreshes them.
