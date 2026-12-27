@@ -14,6 +14,7 @@ use Psr\Log\NullLogger;
 use Statamic\Auth\File\User as UserObject;
 use Statamic\Auth\PermissionCache;
 use Statamic\Contracts\Entries\EntryRepository;
+use Statamic\Entries\Collection as CollectionObject;
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Events\EntrySaved;
 use Statamic\Facades\Blink;
@@ -1243,10 +1244,16 @@ it('shows the rules of a due send the message and blocks it was frozen with, not
 
 it('checks a due localized send with the values it inherited when frozen, and computes no field twice', function (): void {
     Collection::computed(ServiceProvider::campaignCollection(), 'label', static fn (EntryObject $entry, mixed $value): string => 'News: '.(is_string($value) ? $value : ''));
-    $origin = sendingCampaign(['purpose' => 'news', 'label' => 'a']);
+    $origin = sendingCampaign(['purpose' => 'news', 'label' => 'a', 'weight' => 1.0]);
     [$campaign] = scheduledSend(['purpose' => null]);
     $campaign->remove('purpose');
     $campaign->origin($origin);
+    $collection = $campaign->collection();
+    if (! $collection instanceof CollectionObject) {
+        throw new RuntimeException('There is no collection.');
+    }
+
+    $collection->cascade(['region' => 'central']);
     Blink::put('origin-Entry-'.campaignKey($campaign), $origin);
 
     sending()->cancel($campaign, 'aeb-sender');
@@ -1256,6 +1263,7 @@ it('checks a due localized send with the values it inherited when frozen, and co
 
     $origin->set('purpose', 'other');
     $origin->set('added', 'later');
+    $collection->cascade(['region' => 'north']);
 
     $seen = [];
     app(PreflightRules::class)->add(new class($seen) implements PreflightRule
@@ -1265,7 +1273,7 @@ it('checks a due localized send with the values it inherited when frozen, and co
 
         public function check(PreflightCampaign $campaign): array
         {
-            $this->seen = [$campaign->entry?->value('purpose'), $campaign->entry?->value('added'), $campaign->entry?->value('label')];
+            $this->seen = [$campaign->entry?->value('purpose'), $campaign->entry?->value('added'), $campaign->entry?->value('label'), $campaign->entry?->value('weight'), $campaign->entry?->value('region')];
 
             return [];
         }
@@ -1274,7 +1282,7 @@ it('checks a due localized send with the values it inherited when frozen, and co
     $live = [$campaign->value('purpose'), $campaign->value('added')];
     sending()->dueBlockers($id, frozenSend($id));
 
-    expect($seen)->toBe(['news', null, 'News: a'])
+    expect($seen)->toBe(['news', null, 'News: a', 1.0, 'central'])
         ->and($live)->toBe(['other', 'later']);
 });
 

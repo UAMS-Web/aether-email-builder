@@ -220,7 +220,7 @@ final readonly class CampaignSending
         }
 
         // A list that is no longer published is one no rule sees, so check that each is still there
-        if (! $record->isOneOff() && $this->sendyListIds($campaign) !== $record->listIds) {
+        if ($this->sendyListIds($campaign) !== $record->listIds) {
             $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A list the campaign goes to was unpublished, deleted or given another Sendy list ID after the campaign was approved.'), self::APPROVAL);
         } elseif (! $this->listFieldsHold($campaign, $record->fields['lists'])) {
             $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A field the approval covers changed on a list the campaign goes to after the campaign was approved.'), self::APPROVAL);
