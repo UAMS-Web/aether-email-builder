@@ -236,6 +236,21 @@ it('reads a pasted list of addresses, one per line or separated by commas or sem
     ]);
 });
 
+it('takes a first name past credentials and suffixes', function (string $name, string $first): void {
+    expect(new Recipient('pat@example.org', $name)->firstName())->toBe($first);
+})->with([
+    'credentials after First Last' => ['Pat Doe, MD', 'Pat'],
+    'credentials after Last, First' => ['Doe, Pat, MD', 'Pat'],
+    'several, with periods' => ['Pat Doe, M.D., Ph.D.', 'Pat'],
+    'several in one part' => ['Pat Doe, MSN APRN', 'Pat'],
+    'a suffix' => ['Doe, Pat, Jr.', 'Pat'],
+    'a suffix between' => ['Doe, Jr., Pat', 'Pat'],
+    'a family name alone' => ['Doe, MD', ''],
+    'a middle initial' => ['Doe, Pat Q.', 'Pat'],
+    'a given name spelled like a degree' => ['Doe, Ma', 'Ma'],
+    'a trailing comma' => ['Pat Doe,', 'Pat'],
+]);
+
 it('names each pasted entry that is not an address, and accepts nothing from the paste', function (): void {
     expect(fn (): array => Recipient::parse("pat@example.org\nnot an address; Lee <lee@>, sam@example.org"))
         ->toThrow(InvalidArgumentException::class, 'These are not email addresses: not an address; Lee <lee@>.');
