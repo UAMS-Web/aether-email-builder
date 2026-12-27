@@ -252,7 +252,7 @@ it('refuses a picked asset that is no longer in the container, naming the settin
     $assets->shouldReceive('find')->with('email::gone.jpg')->andReturn(null);
 
     expect(fn (): array => CampaignCompiler::blocks([['type' => 'email_heading', 'text' => 'Hi'], ['type' => 'email_image', 'asset' => 'gone.jpg', 'alt' => 'A']]))
-        ->toThrow(InvalidArgumentException::class, "Block 1, an image, uses 'gone.jpg', which is not in the asset container 'email'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
+        ->toThrow(InvalidArgumentException::class, "Block 2, an image, uses 'gone.jpg', which is not in the asset container 'email'. It was deleted or moved, or `aether-email-builder.email_blocks.image_container` changed since the campaign was saved: pick the image again.");
 });
 
 it('compiles the URL an editor can see when the container setting is removed, ignoring an asset the block kept', function (): void {

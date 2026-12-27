@@ -280,7 +280,7 @@ it('refuses a logo address that is not a web address', function (): void {
 
 it('refuses an image with no alternative text', function (string $alt): void {
     app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [['type' => 'email_image', 'url' => 'https://example.com/a.png', 'alt' => $alt]], campaignBrand(), 'News');
-})->with(['', '   '])->throws(InvalidArgumentException::class, 'Block 0, an image, has no alternative text.');
+})->with(['', '   '])->throws(InvalidArgumentException::class, 'Block 1, an image, has no alternative text.');
 
 it('refuses an entry whose blueprint is not a registered template', function (): void {
     $collection = Collection::make('pages');
@@ -298,7 +298,7 @@ it('refuses an entry whose blueprint is not a registered template', function ():
 
 it('refuses rich text holding an element the editor does not offer', function (string $html, string $element): void {
     expect(fn (): string => app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [['type' => 'text', 'text' => $html]], campaignBrand(), 'News')->html->html)
-        ->toThrow(InvalidArgumentException::class, "Block 0's rich text holds a <{$element}> element");
+        ->toThrow(InvalidArgumentException::class, "Block 1's rich text holds a <{$element}> element");
 })->with([
     'an image' => ['<p><img src="https://example.com/track.gif"></p>', 'img'],
     'an image in capitals' => ['<p><IMG SRC="https://example.com/track.gif"></p>', 'img'],
@@ -417,7 +417,7 @@ it('reads the content field into blocks, refusing a chunk that is not one', func
     expect(CampaignCompiler::blocks(null))->toBe([])
         ->and(CampaignCompiler::blocks([['type' => 'text', 'text' => '<p>Hi</p>'], new Values(['type' => 'email_divider'])]))
         ->toBe([['type' => 'text', 'text' => '<p>Hi</p>'], ['type' => 'email_divider']])
-        ->and(fn (): array => CampaignCompiler::blocks(['loose text']))->toThrow(InvalidArgumentException::class, 'Block 0 of the campaign content is not a block.')
+        ->and(fn (): array => CampaignCompiler::blocks(['loose text']))->toThrow(InvalidArgumentException::class, 'Block 1 of the campaign content is not a block.')
         ->and(fn (): array => CampaignCompiler::blocks('text'))->toThrow(InvalidArgumentException::class, 'is not a list of blocks');
 });
 

@@ -299,7 +299,7 @@ it('lists the picks in the order picked, leaving out and warning of what the sit
 
     expect((int) strpos($compiled->text, 'First'))->toBeLessThan((int) strpos($compiled->text, 'Second'))
         ->and($compiled->text)->not->toContain('Draft')->not->toContain('Other')
-        ->and(collect($findings)->where('rule', 'generic.content')->pluck('message')->all())->toBe(['Block 0 leaves out 3 picked items not published on this site.']);
+        ->and(collect($findings)->where('rule', 'generic.content')->pluck('message')->all())->toBe(['Block 1 leaves out 3 picked items not published on this site.']);
 });
 
 it('writes nothing, and warns, for a set that lists nothing', function (): void {
@@ -554,7 +554,7 @@ it('does not dispatch a due send that lists a post no longer public, picked or a
         $post->save();
     }
 
-    expect(duePull($id))->toBe(['state' => 'blocked', 'messages' => ["Block 0 lists 'Gone', which is no longer public."]]);
+    expect(duePull($id))->toBe(['state' => 'blocked', 'messages' => ["Block 1 lists 'Gone', which is no longer public."]]);
 })->with(['picked' => true, 'newest' => false])->with(['unpublished', 'deleted']);
 
 it('dispatches a due send as it was frozen while everything it lists is public, whatever is newer or edited', function (bool $picked): void {
@@ -578,8 +578,8 @@ it('asks a host’s source about the items it gave an identifier, and stops a du
     expect(duePull(scheduledPull(set: 'email_events')))->toBe(['state' => $state, 'messages' => $messages]);
 })->with([
     'still public' => ['fair-1', true, 'sent', []],
-    'withdrawn' => ['fair-1', false, 'blocked', ["Block 0 lists 'Health fair', which is no longer public."]],
-    'failing' => ['fair-1', null, 'blocked', ["What block 0 lists could not be checked with the source of 'email_events'."]],
+    'withdrawn' => ['fair-1', false, 'blocked', ["Block 1 lists 'Health fair', which is no longer public."]],
+    'failing' => ['fair-1', null, 'blocked', ["What block 1 lists could not be checked with the source of 'email_events'."]],
     'no identifier' => ['', false, 'sent', []],
 ]);
 
@@ -610,7 +610,7 @@ it('sends a due send whose source answers nothing about its items, and stops one
     $source->usable = ! $removed;
 
     expect(duePull($id))->toBe($removed
-        ? ['state' => 'blocked', 'messages' => ["What block 0 lists could not be checked with the source of 'email_events'."]]
+        ? ['state' => 'blocked', 'messages' => ["What block 1 lists could not be checked with the source of 'email_events'."]]
         : ['state' => 'sent', 'messages' => []]);
 })->with(['kept' => false, 'removed' => true]);
 

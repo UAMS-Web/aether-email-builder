@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Statamic\Sites\Site;
 use Throwable;
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 
 /**
  * The sources of the content sets, by set handle.
@@ -97,14 +98,14 @@ final class ContentSources
                 continue;
             }
 
-            $source = $this->find($type) ?? throw new InvalidArgumentException("Block {$index} is the set '{$type}', which has no content source.");
+            $source = $this->find($type) ?? throw new InvalidArgumentException(BlockNumber::label($index)." is the set '{$type}', which has no content source.");
             // A host's source reads what it likes; a failure is a finding, not an error page
             try {
                 $selection = $source->select($block, $site);
             } catch (Throwable $exception) {
                 Log::error("The content source of '{$type}' failed: {$exception->getMessage()}", ['set' => $type, 'site' => $site->handle(), 'exception' => $exception]);
 
-                throw new InvalidArgumentException("Block {$index} could not be read from the source of '{$type}'. Try again, or remove the block.", previous: $exception);
+                throw new InvalidArgumentException(BlockNumber::label($index)." could not be read from the source of '{$type}'. Try again, or remove the block.", previous: $exception);
             }
 
             $block['items'] = array_map(fn (ContentItem $item): array => [
@@ -147,12 +148,12 @@ final class ContentSources
                 $source = $this->find($type) ?? throw new RuntimeException('It has no usable source.');
                 foreach ($items as $item) {
                     if ($source instanceof ChecksListedContent && $item['id'] !== '' && ! $source->mayStillList($item['id'], $site)) {
-                        $reasons[] = "Block {$index} lists '{$item['title']}', which is no longer public.";
+                        $reasons[] = BlockNumber::label($index)." lists '{$item['title']}', which is no longer public.";
                     }
                 }
             } catch (Throwable $exception) {
                 Log::error("The content source of '{$type}' failed: {$exception->getMessage()}", ['set' => $type, 'site' => $site->handle(), 'exception' => $exception]);
-                $reasons[] = "What block {$index} lists could not be checked with the source of '{$type}'.";
+                $reasons[] = 'What block '.BlockNumber::of($index)." lists could not be checked with the source of '{$type}'.";
             }
         }
 

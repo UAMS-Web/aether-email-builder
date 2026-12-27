@@ -208,7 +208,22 @@ it("reads each of Sendy's refusals as refused, naming the service, the record an
         ->and($failure->recordId)->toBe('send-1')
         ->and($failure->answer)->toBe($answer)
         ->and($failure->getMessage())->toContain('Sendy refused it', 'send-1', $answer);
-})->with(SendyDispatcher::REFUSED_ANSWERS);
+})->with([
+    'No data passed',
+    'API key not passed',
+    'Invalid API key',
+    'From name not passed',
+    'From email not passed',
+    'Reply to email not passed',
+    'Subject not passed',
+    'HTML not passed',
+    'List or segment ID(s) not passed',
+    'One or more list IDs are invalid',
+    'One or more segment IDs are invalid',
+    'List or segment IDs does not belong to a single brand',
+    'Brand ID not passed',
+    'Unable to create campaign',
+]);
 
 it('reads a campaign Sendy only drafted as refused, since nothing was sent', function (): void {
     $failure = dispatchFailure(fn (): mixed => sendyDispatcherAnswering('Campaign created')->dispatch(dispatchRecord()));
@@ -277,7 +292,9 @@ it('logs a send by its identifiers, never its message, and keeps the record', fu
         ->and($dispatcher->dispatched())->toBe([$record, $dispatcher->dispatched()[1]])
         ->and($logger->lines)->toHaveCount(2)
         ->and($logger->lines[0][1])->toMatchArray(['send_record' => 'send-1', 'title' => 'March news', 'lists' => 2, 'tracking' => 'aggregate', 'send_at' => null])
-        ->and(json_encode($logger->lines))->not->toContain('%%merge', 'news@example.org', '<p>');
+        ->and(json_encode($logger->lines))->not->toContain('%%merge')
+        ->not->toContain('news@example.org')
+        ->not->toContain('<p>');
 });
 
 it('binds the dispatcher the config names, unless the host binds its own', function (): void {

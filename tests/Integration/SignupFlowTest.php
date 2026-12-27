@@ -14,7 +14,6 @@ use Statamic\Facades\Site;
 use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SignupController;
 use UAMSWeb\Aether\EmailBuilder\Mail\SignupConfirmationMail;
 use UAMSWeb\Aether\EmailBuilder\Signup\PendingSignup;
-use UAMSWeb\Aether\EmailBuilder\Signup\SendyClient;
 use UAMSWeb\Aether\EmailBuilder\Signup\SignupConfirmation;
 
 require_once __DIR__.'/signup-helpers.php';
@@ -261,7 +260,7 @@ it('says an address Sendy blocks cannot be subscribed, tries no subscription, an
 
     Http::assertNotSent(fn (SendyRequest $request): bool => str_ends_with($request->url(), '/subscribe'));
     $log->shouldNotHaveReceived('error');
-})->with(SendyClient::BLOCKED_STATUSES);
+})->with(['Bounced', 'Soft bounced', 'Complained']);
 
 it('says an address Sendy refuses at subscription cannot be subscribed, and logs no error', function (string $answer): void {
     Mail::fake();

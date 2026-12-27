@@ -101,7 +101,7 @@ final class EmailCompiler
             if ($type !== 'text' && (! is_string($type) || ! in_array($type, $template->sets, true))) {
                 $name = is_string($type) ? $type : '(no type)';
 
-                throw new InvalidArgumentException("Block {$index} is the set '{$name}', which the email template '{$template->handle}' does not allow.");
+                throw new InvalidArgumentException(BlockNumber::label($index)." is the set '{$name}', which the email template '{$template->handle}' does not allow.");
             }
 
             // Refuse rich text holding an element the campaign's formatting does not offer, such as an image
@@ -111,7 +111,7 @@ final class EmailCompiler
 
             // Refuse an image with no alternative text, which a reader would never hear or see, unless it is marked decorative
             if ($type === 'email_image' && ($block['decorative'] ?? false) !== true && trim(self::scalar($block['alt'] ?? null)) === '') {
-                throw new InvalidArgumentException("Block {$index}, an image, has no alternative text.");
+                throw new InvalidArgumentException(BlockNumber::label($index).', an image, has no alternative text.');
             }
 
             /** @var array<string, mixed> $block */
@@ -418,7 +418,7 @@ final class EmailCompiler
         preg_match_all('#<\s*/?\s*([a-zA-Z][a-zA-Z0-9-]*)#', $html, $matches);
         foreach (array_unique(array_map(strtolower(...), $matches[1])) as $element) {
             if (! in_array($element, self::RICH_TEXT_ELEMENTS, true)) {
-                throw new InvalidArgumentException("Block {$index}'s rich text holds a <{$element}> element, which a campaign's rich text does not allow.");
+                throw new InvalidArgumentException(BlockNumber::label($index)."'s rich text holds a <{$element}> element, which a campaign's rich text does not allow.");
             }
         }
     }
