@@ -7,6 +7,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Signup;
 use InvalidArgumentException;
 use JsonException;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\SiteLanguage;
 use UAMSWeb\Aether\EmailBuilder\Mail\SignupConfirmationMail;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplate;
 use UAMSWeb\Aether\EmailBuilder\Templates\EmailTemplateRegistry;
@@ -65,8 +66,7 @@ final readonly class SignupConfirmation
             ['type' => 'email_text', 'text' => 'If you did not ask for this, ignore this email or use the link at the bottom of it.'],
         ];
 
-        $lang = $site->lang();
-        $compiled = $this->compiler->compileBlocks($template, $blocks, $this->brands->for($signup->site), self::SUBJECT, '', is_string($lang) ? $lang : 'en');
+        $compiled = $this->compiler->compileBlocks($template, $blocks, $this->brands->for($signup->site), self::SUBJECT, '', SiteLanguage::tag($site));
 
         // Fill the unsubscribe placeholder with the cancellation link, escaped in the HTML part as the compiler escapes it
         $placeholder = $this->compiler->unsubscribePlaceholder();

@@ -16,6 +16,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedEmail;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivedSend;
 use UAMSWeb\Aether\EmailBuilder\Archive\ArchivePages;
+use UAMSWeb\Aether\EmailBuilder\Compiler\SiteLanguage;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
@@ -54,7 +55,6 @@ final class CampaignArchiveController
         $description = $email->filled($send->preheader, $send->sharedValues);
         $site = Sites::get($send->site);
         $name = $site instanceof Site ? $site->name() : null;
-        $lang = $site instanceof Site ? $site->lang() : null;
 
         /** @var view-string $headView The add-on's own view, which a host may override but not remove. */
         $headView = 'aether-email-builder::archive.head';
@@ -76,7 +76,7 @@ final class CampaignArchiveController
             'description' => new HtmlString(e($description)),
             'canonical_url' => $url,
             'archive_head' => $head,
-            'archive_lang' => is_string($lang) ? $lang : 'en',
+            'archive_lang' => SiteLanguage::tag($site instanceof Site ? $site : null),
             'email' => $email->fragment($send, $url),
         ]);
 

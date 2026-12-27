@@ -367,6 +367,20 @@ it("leaves a current site the request's address decides unpinned, when the campa
     expect(campaignCurrentSite())->toBe('news');
 });
 
+it("writes the site's language as a language tag", function (string $lang, string $tag): void {
+    Site::setSites(['en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US', 'lang' => $lang]]);
+
+    $html = app(CampaignCompiler::class)->compile(campaignEntry(['title' => 'Spring', 'email_builder' => campaignContent()]))->html->html;
+
+    expect($html)->toContain("<html lang=\"{$tag}\"");
+})->with(['a regional translation' => ['en_US', 'en-US'], 'a plain language' => ['en', 'en']]);
+
+it('refuses a site language that is not a language tag', function (): void {
+    Site::setSites(['en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US', 'lang' => 'en" onload="x']]);
+
+    app(CampaignCompiler::class)->compile(campaignEntry(['title' => 'Spring', 'email_builder' => campaignContent()]));
+})->throws(InvalidArgumentException::class, 'is not a language tag');
+
 it('puts the current site back when reading the content throws', function (): void {
     Site::setSites([
         'en' => ['name' => 'English', 'url' => 'https://a.example.org/', 'locale' => 'en_US'],

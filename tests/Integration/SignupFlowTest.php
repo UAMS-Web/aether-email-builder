@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Statamic\Facades\Site;
 use UAMSWeb\Aether\EmailBuilder\Http\Controllers\SignupController;
 use UAMSWeb\Aether\EmailBuilder\Mail\SignupConfirmationMail;
 use UAMSWeb\Aether\EmailBuilder\Signup\PendingSignup;
@@ -72,6 +73,15 @@ it('mails a compiled confirmation email to the address and sends nothing to Send
         ->and($mail->htmlPart)->toContain('role="article"', 'Confirm subscription', 'Monthly news')
         ->and($mail->textPart)->toContain('Monthly news');
     Http::assertNothingSent();
+});
+
+it("writes the site's language as a language tag, in the email and on the pages", function (): void {
+    Site::setSites(['default' => ['name' => 'Example Health', 'url' => 'http://localhost/', 'locale' => 'en_US', 'lang' => 'en_US']]);
+    Mail::fake();
+    signupFakeSendy();
+
+    expect(signupSubmit()->htmlPart)->toContain('<html lang="en-US"');
+    test()->get(route('statamic.aether-email-builder.signup.confirm'))->assertStatus(403)->assertSee('<html lang="en-US">', false);
 });
 
 it('confirms only through the page button, then subscribes in Sendy single opt-in with the consent record', function (): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Http\Controllers;
 
 use Illuminate\Http\Response;
+use UAMSWeb\Aether\EmailBuilder\Compiler\SiteLanguage;
 use UAMSWeb\Aether\EmailBuilder\Signup\InvalidLink;
 use UAMSWeb\Aether\EmailBuilder\Signup\PublicBrand;
 
@@ -30,9 +31,6 @@ abstract class PublicPageController
      */
     protected function page(string $view, ?string $site, array $data = [], int $status = 200): Response
     {
-        $resolved = $this->brands->site($site);
-        $lang = $resolved->lang();
-
         /** @var view-string $name One of the add-on's own public page views, which a host may override but not remove. */
         $name = match ($view) {
             'confirm' => 'aether-email-builder::public.confirm',
@@ -44,7 +42,7 @@ abstract class PublicPageController
         return new Response(view($name, [
             ...$data,
             'brand' => $this->brands->for($site),
-            'lang' => is_string($lang) ? $lang : 'en',
+            'lang' => SiteLanguage::tag($this->brands->site($site)),
         ])->render(), $status, ['Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex']);
     }
 
