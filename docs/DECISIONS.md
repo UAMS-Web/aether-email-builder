@@ -327,3 +327,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Comparing the frozen list with a fresh one: a set of the newest posts changes whenever something is published, and that is no reason to stop a send. Compiling again without the item: it would send what nobody approved. Adding the method to `ContentSource`: every host's source would stop loading on the upgrade. Finding an item by its address: an address can change while the item stays public.
 
 **Residual.** A host's source is not checked until it implements the interface. A send frozen by an earlier release has no identifiers, so its items are not checked. An item that changed its address while the send waited goes out with the old one. A send left `uncertain` is not reported by email. The default sources still know nothing of page protection, so an entry protected while a send waits goes out, as it could be listed in the first place.
+
+## 2026-12-27: An uncertain scheduled send emails whoever scheduled it, once and with its own wording (#115)
+
+**Decision.** A scheduled send that ends `uncertain` emails the person who scheduled it, through the notice of #114 with a separate email: it may have gone out, look in the named service, do not send again until that is known. It goes out once for each send, and leaves out the service's answer.
+
+**Why.** An uncertain send is the one that most needs a person, and the first email says that nobody received the campaign, which could be false here. A queue can fail a job it takes for dead while that job still runs, so both can report the same send.
+
+**Rejected.** One email with a changed sentence: the two ask for opposite things, sending again or not. Repeating the service's answer: it is another system's text, and the send record and the log hold it.
+
+**Residual.** Where the queue fails a job that then finishes well, the email has gone out although the record ends as sent. A job that gives up because another run holds the send is only logged.

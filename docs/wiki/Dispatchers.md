@@ -87,7 +87,9 @@ This needs two things of the site:
 
 Since v0.6.0 the add-on also asks, when a send is due, whether each news item, person or event the email lists is still public. One that was unpublished or deleted stops the send, and the record names it. Something newer, or an edit to an item that is still public, does not: the email goes out as it was approved. Where a host registers its own source, that source answers the question; see [Email sets](Email-sets.md#content-sets). A send scheduled before the upgrade holds no identifiers to ask about, so its items are not checked: to have them checked, cancel it, then send the campaign again.
 
-Since v0.6.0 the person who scheduled the send is emailed when it is stopped at its time, with the campaign's title and why: a rule or a check stopped it, the sending service refused it, or an error came before the hand-over. The email goes to the address on their user account, from the site's own mailer, through the queue. With no address on the account nobody is told, and the site's log says so. A send marked `uncertain` is not reported this way, since it may have gone out: look in the sending service.
+Since v0.6.0 the person who scheduled the send is emailed when it is stopped at its time, with the campaign's title and why: a rule or a check stopped it, the sending service refused it, or an error came before the hand-over. The email goes to the address on their user account, from the site's own mailer, through the queue. With no address on the account nobody is told, and the site's log says so.
+
+A scheduled send that ends `uncertain` gets one email of its own, to the same person. It says that the campaign may have gone out, names the sending service, and asks them to look there before sending again. It does not repeat what the service answered.
 
 A check that cannot be made when the send is due, such as a DNS lookup that fails, stops the send as a blocker does. Nothing goes out, and the campaign is approved and sent again.
 
