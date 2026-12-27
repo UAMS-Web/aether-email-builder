@@ -44,6 +44,7 @@ use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
 use UAMSWeb\Aether\EmailBuilder\Mail\StoppedSendMail;
+use UAMSWeb\Aether\EmailBuilder\Mail\UncertainSendMail;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -1373,7 +1374,7 @@ function failingDispatcher(bool $uncertain): CampaignDispatcher
     };
 }
 
-it('emails whoever scheduled a send when it is stopped at its time, with why, and not when it may have gone', function (string $case, ?string $reason): void {
+it('emails whoever scheduled a send when it is stopped at its time, with why, and not when it was sent', function (string $case, ?string $reason): void {
     Mail::fake();
     $user = sendingUser('aeb-sender', []);
     User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
@@ -1389,7 +1390,6 @@ it('emails whoever scheduled a send when it is stopped at its time, with why, an
     } else {
         $job->handle(app(SendStore::class), match ($case) {
             'refused' => failingDispatcher(false),
-            'uncertain' => failingDispatcher(true),
             default => recordingDispatcher(),
         }, sending());
     }
@@ -1411,7 +1411,6 @@ it('emails whoever scheduled a send when it is stopped at its time, with why, an
     'blocked by a rule' => ['blocked', 'postal address'],
     'refused by the service' => ['refused', 'Sendy refused it: Invalid API key'],
     'an error before the hand-over' => ['failed', "The site's log says what it was."],
-    'an uncertain answer' => ['uncertain', null],
     'sent' => ['sent', null],
 ]);
 
@@ -1479,3 +1478,109 @@ it('tells whoever scheduled a stopped send before its addresses are purged, whic
     expect($held)->toBeTrue()
         ->and(app(SendStore::class)->record($id))->toBeNull();
 })->with(['blocked', 'refused', 'failed']);
+
+/**
+ * Run a scheduled send so that it ends uncertain: by the service's answer, or by an error after the hand-over began.
+ *
+ * @param  string  $case  `answer` or `error`.
+ * @param  string  $id  The send's identifier.
+ */
+function endUncertain(string $case, string $id): void
+{
+    if ($case === 'answer') {
+        new DispatchCampaignSend($id)->handle(app(SendStore::class), failingDispatcher(true), sending());
+
+        return;
+    }
+
+    app()->instance(CampaignDispatcher::class, failingDispatcher(true));
+    app(SendStore::class)->dispatching($id);
+    new DispatchCampaignSend($id)->failed(new RuntimeException('Secret detail.'));
+}
+
+it('emails whoever scheduled a send that may have gone out, to check the service before sending again', function (string $case): void {
+    Mail::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    [, $id] = scheduledSend(['title' => "Spring\nnews", 'audience' => 'addresses', 'lists' => []]);
+    test()->travel(2)->days();
+
+    endUncertain($case, $id);
+
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('uncertain');
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(UncertainSendMail::class, function (UncertainSendMail $mail): bool {
+        $text = $mail->textPart();
+
+        return $mail->hasTo('aeb-sender@example.test')
+            && $mail->envelope()->subject === 'May have gone out: Spring news'
+            && str_contains($text, 'The campaign "Spring news" was due to go out, but this site could not confirm that it did.')
+            && str_contains($text, 'Do not send it again until you know')
+            && str_contains($mail->render(), 'look in the sending service (Sendy)')
+            && ! str_contains($text, 'It was sent to nobody')
+            && ! str_contains($text, 'pat@example.org')
+            && ! str_contains($text, 'No answer.')
+            && ! str_contains($text, 'Secret detail');
+    });
+})->with(['the service gave no clear answer' => ['answer'], 'an error after the hand-over began' => ['error']]);
+
+it('emails nobody about an uncertain send that had no time set', function (string $case): void {
+    Mail::fake();
+    Queue::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+
+    endUncertain($case, $id);
+
+    Mail::assertNothingOutgoing();
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('uncertain');
+})->with(['answer', 'error']);
+
+it('keeps an uncertain send’s outcome, and logs it, when the email cannot be sent', function (string $case): void {
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    Mail::shouldReceive('to')->once()->andThrow(new RuntimeException('The mailer is down.'));
+    [, $id] = scheduledSend();
+    test()->travel(2)->days();
+    $log = Log::spy();
+
+    endUncertain($case, $id);
+
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('uncertain');
+    $log->shouldHaveReceived('error')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send may have gone out could not be sent') && ($context['send_record'] ?? null) === $id)->once();
+})->with(['answer', 'error']);
+
+it('emails once about an uncertain send that the queue failed while its first run was still going', function (): void {
+    Mail::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    [, $id] = scheduledSend();
+    test()->travel(2)->days();
+    $job = new DispatchCampaignSend($id);
+
+    // The queue takes the running job for dead and fails it, and then the service times out
+    $dispatcher = new readonly class($job) implements CampaignDispatcher
+    {
+        public function __construct(private DispatchCampaignSend $job) {}
+
+        public function service(): string
+        {
+            return 'Sendy';
+        }
+
+        public function dispatch(SendRecord $record): DispatchResult
+        {
+            $this->job->failed(new RuntimeException('Attempted too many times.'));
+
+            throw DispatchFailed::uncertain('Sendy', $record->id, 'timed out');
+        }
+    };
+    app()->instance(CampaignDispatcher::class, $dispatcher);
+    $job->handle(app(SendStore::class), $dispatcher, sending());
+
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(UncertainSendMail::class);
+});

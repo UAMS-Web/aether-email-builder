@@ -27,7 +27,7 @@ use UAMSWeb\Aether\EmailBuilder\Sending\StoppedSendNotice;
  * must be checked in the service by a person, not tried again, or the campaign could go out twice.
  * A send whose outcome is already recorded is left alone for the same reason. Once a one-off send
  * has an outcome, its addresses are reduced to their count and hash. Whoever scheduled a send is
- * emailed when it is stopped before anyone could receive it.
+ * emailed when it is stopped before anyone could receive it, or when it may have gone out unconfirmed.
  */
 #[Tries(1)]
 final class DispatchCampaignSend implements ShouldQueue
@@ -99,6 +99,8 @@ final class DispatchCampaignSend implements ShouldQueue
         // Tell first, since recording it below can fail too and nothing runs this again
         if ($state === 'frozen') {
             app(StoppedSendNotice::class)->stopped($this->sendId, [__("The send could not be checked or handed over because of an error. The site's log says what it was.")]);
+        } elseif ($state === 'dispatching') {
+            app(StoppedSendNotice::class)->uncertain($this->sendId);
         }
 
         if ($state === 'frozen' || $state === 'dispatching') {
@@ -148,7 +150,9 @@ final class DispatchCampaignSend implements ShouldQueue
         } catch (DispatchFailed $dispatchFailed) {
             $store->failed($this->sendId, $dispatchFailed);
             // One the service may have taken is not called stopped: a person must look in the service
-            if (! $dispatchFailed->uncertain) {
+            if ($dispatchFailed->uncertain) {
+                app(StoppedSendNotice::class)->uncertain($this->sendId, $dispatchFailed->service);
+            } else {
                 app(StoppedSendNotice::class)->stopped($this->sendId, [__(':service refused it: :answer', ['service' => $dispatchFailed->service, 'answer' => $dispatchFailed->answer])]);
             }
 
