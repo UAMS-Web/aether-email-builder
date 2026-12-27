@@ -172,7 +172,7 @@ final readonly class SendStore
         // List a scheduled send under its campaign, so it can be canceled before its time. It is
         // listed first: a listed send with no record is ignored, and one not listed is stranded
         if ($record->sendAt instanceof DateTimeImmutable) {
-            $this->write($this->scheduledPath($campaignId), ['campaign' => $campaignId, 'sends' => [...$this->waiting($campaignId), $record->id]]);
+            $this->write($this->scheduledPath($campaignId), ['campaign' => $campaignId, 'sends' => [...$this->scheduledIn($campaignId, ['frozen', 'dispatching']), $record->id]]);
         }
 
         $this->write($path, [
@@ -211,10 +211,43 @@ final readonly class SendStore
      */
     public function waiting(string $campaignId): array
     {
+        return $this->scheduledIn($campaignId, ['frozen']);
+    }
+
+    /**
+     * A campaign's sends that have not ended: each scheduled one, and the one its approval was used for.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @return list<string> The sends' identifiers.
+     *
+     * @throws RuntimeException When a stored send cannot be read.
+     */
+    public function unfinished(string $campaignId): array
+    {
+        $approval = $this->approval($campaignId);
+        $last = $approval?->status === ApprovalStatus::Sent ? $approval->reason : '';
+        $sends = $this->scheduledIn($campaignId, ['frozen', 'dispatching']);
+
+        return $last !== '' && ! in_array($last, $sends, true) && in_array($this->outcome($last)['state'] ?? null, ['frozen', 'dispatching'], true)
+            ? [...$sends, $last]
+            : $sends;
+    }
+
+    /**
+     * A campaign's scheduled sends in one of some states.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @param  list<string>  $states  The states.
+     * @return list<string> The sends' identifiers, oldest first.
+     *
+     * @throws RuntimeException When a stored send cannot be read.
+     */
+    private function scheduledIn(string $campaignId, array $states): array
+    {
         $sends = $this->read($this->scheduledPath($campaignId))['sends'] ?? [];
 
         return is_array($sends)
-            ? array_values(array_filter($sends, fn (mixed $id): bool => is_string($id) && ($this->outcome($id)['state'] ?? null) === 'frozen'))
+            ? array_values(array_filter($sends, fn (mixed $id): bool => is_string($id) && in_array($this->outcome($id)['state'] ?? null, $states, true)))
             : [];
     }
 

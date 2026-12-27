@@ -286,14 +286,14 @@ final readonly class CampaignSending
     }
 
     /**
-     * Reject a campaign, with a reason, and cancel its scheduled sends that are still waiting.
+     * Reject a campaign, with a reason, and cancel its sends that are still waiting.
      *
-     * Whoever scheduled a send that is canceled is emailed the reason, since only the reviewer sees this.
+     * Whoever made a send that is canceled is emailed the reason, since only the reviewer sees this.
      *
      * @param  Entry  $campaign  The campaign.
      * @param  string  $userId  The reviewer's identifier.
      * @param  string  $reason  Why.
-     * @return array{canceled: int, sending: int} How many waiting sends were canceled, and how many are being sent already.
+     * @return array{canceled: int, started: int} How many waiting sends were canceled, and how many had started already.
      *
      * @throws InvalidArgumentException When the reason is blank.
      * @throws SendRefused When the reviewer wrote or edited it, or it is being sent at this moment.
@@ -317,10 +317,12 @@ final readonly class CampaignSending
         }
 
         try {
-            // Reject first: a send that comes due before it is canceled reads the rejection and stops
+            // Read the sends before the rejection replaces the approval that names the last one, and
+            // reject before canceling: a send that comes due in between reads the rejection and stops
+            $sends = $this->store->unfinished(self::id($campaign));
             $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Rejected, $userId, new DateTimeImmutable, $reason, $this->fingerprint($campaign)));
-            $waiting = $this->waitingSends($campaign);
-            $canceled = array_filter($waiting, fn (string $sendId): bool => $this->cancelWaiting($campaign, $sendId, $userId));
+            $canceled = array_filter($sends, fn (string $sendId): bool => $this->cancelWaiting($campaign, $sendId, $userId));
+            $started = array_filter(array_diff($sends, $canceled), fn (string $sendId): bool => ($this->store->outcome($sendId)['state'] ?? null) !== 'blocked');
         } finally {
             $lock->release();
         }
@@ -329,7 +331,7 @@ final readonly class CampaignSending
             app(StoppedSendNotice::class)->stopped($sendId, [__('It was rejected: :reason', ['reason' => $reason])]);
         }
 
-        return ['canceled' => count($canceled), 'sending' => count($waiting) - count($canceled)];
+        return ['canceled' => count($canceled), 'started' => count($started)];
     }
 
     /**

@@ -67,7 +67,7 @@ These entry actions on a campaign carry the flow. Approving and sending each hav
 | Action | Permission | What it does |
 | --- | --- | --- |
 | **Approve campaign** | **Approve campaigns** (`approve campaigns`) | Approves the campaign as it stands. Refused to anyone who has saved it, while its sending fields are incomplete, and while it has a preflight blocker. |
-| **Reject campaign** | **Approve campaigns** | Rejects it with a reason. Refused to anyone who has saved it. Since v0.6.0 it also cancels a send of the campaign that waits for its time, and whoever scheduled that send is emailed the reason; up to v0.5.1 the send went out all the same. |
+| **Reject campaign** | **Approve campaigns** | Rejects it with a reason. Refused to anyone who has saved it. Since v0.6.0 it also cancels a send of the campaign that still waits, and whoever made that send is emailed the reason; up to v0.5.1 the send went out all the same. A send that has already started may still go out, and the message says so. |
 | **Recipients** | Editing the campaign | On a one-off campaign only: keeps the pasted addresses (one per line or separated by commas or semicolons, each an address or `Name <address>`), replacing any before; an empty paste removes them. They are kept apart from the campaign, so they never reach its files, and pasting counts as editing it, so the person who pastes cannot approve it. |
 | **Send campaign** | **Send campaigns** (`send campaigns`) | Freezes it and queues its dispatch. A scheduled campaign waits in the queue until its time. |
 | **Cancel scheduled send** | **Send campaigns** | Offered while a send waits for its time (since v0.5.0). The send does not go out, and its approval is given back, so an unchanged campaign can be sent again. |

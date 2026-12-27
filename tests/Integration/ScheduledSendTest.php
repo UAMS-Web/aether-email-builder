@@ -277,7 +277,7 @@ it('cancels every waiting send of a campaign that is rejected, says so, and emai
 
     $message = (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
 
-    expect($message)->toBe('Campaign rejected. Its 2 scheduled sends were canceled.')
+    expect($message)->toBe('Campaign rejected. Its 2 waiting sends were canceled.')
         ->and(array_map(static fn (string $id): mixed => app(SendStore::class)->outcome($id)['state'] ?? null, [$first, $second]))->toBe(['canceled', 'canceled'])
         ->and(sending()->status($campaign))->toBe(ApprovalStatus::Rejected)
         ->and(sending()->waitingSends($campaign))->toBe([]);
@@ -285,18 +285,60 @@ it('cancels every waiting send of a campaign that is rejected, says so, and emai
     Mail::assertQueued(StoppedSendMail::class, fn (StoppedSendMail $mail): bool => $mail->hasTo('aeb-sender@example.test') && str_contains($mail->textPart(), '- It was rejected: Wrong date.'));
 });
 
-it('rejects a campaign whose send is being dispatched, and says that the send may still go out', function (): void {
-    [$campaign, $id] = scheduledSend();
+it('rejects a campaign whose send has started, and says that the send may still go out', function (bool $scheduled, string $state): void {
+    Queue::fake();
+    if ($scheduled) {
+        [$campaign, $id] = scheduledSend();
+    } else {
+        $campaign = sendingCampaign();
+        sending()->approve($campaign, 'aeb-approver');
+        $id = sending()->send($campaign, 'aeb-sender');
+    }
+
     $held = Cache::lock(DispatchCampaignSend::lockName($id), 600);
     $held->get();
+    if ($state === 'dispatching') {
+        app(SendStore::class)->dispatching($id);
+    }
+
     test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
 
     $message = (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
     $held->release();
 
-    expect($message)->toBe('Campaign rejected. A send whose time had come may still go out.')
+    expect($message)->toBe('Campaign rejected. A send of it had already started, so it may still go out.')
         ->and(sending()->status($campaign))->toBe(ApprovalStatus::Rejected)
-        ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('frozen');
+        ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe($state);
+})->with(['scheduled' => true, 'sent at once' => false])->with(['held by its job' => 'frozen', 'being handed over' => 'dispatching']);
+
+it('cancels a campaign sent at once that still waits in the queue when it is rejected, and says nothing of one that ended', function (): void {
+    Queue::fake();
+    test()->actingAs(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]));
+    $reject = static fn (EntryObject $campaign): string => (new RejectCampaign)->run(collect([$campaign]), ['reason' => 'Wrong date.']);
+    [$waiting, $ended] = [sendingCampaign(), sendingCampaign()];
+    $ids = [];
+    foreach ([$waiting, $ended] as $campaign) {
+        sending()->approve($campaign, 'aeb-approver');
+        $ids[] = sending()->send($campaign, 'aeb-sender');
+    }
+
+    new DispatchCampaignSend($ids[1])->handle(app(SendStore::class), recordingDispatcher(), sending());
+
+    expect($reject($waiting))->toBe('Campaign rejected. Its waiting send was canceled.')
+        ->and(app(SendStore::class)->outcome($ids[0])['state'] ?? null)->toBe('canceled')
+        ->and($reject($ended))->toBe('Campaign rejected.');
+});
+
+it('says in the reject dialog that a scheduled send is canceled as well, and nothing when none waits', function (): void {
+    [$campaign] = scheduledSend();
+    $dialog = static function (EntryObject $entry): string {
+        $action = new RejectCampaign;
+        $action->items(collect([$entry]));
+
+        return $action->warningText();
+    };
+
+    expect([$dialog($campaign), $dialog(sendingCampaign())])->toBe(['This also cancels its scheduled send.', '']);
 });
 
 it('refuses to reject a campaign while it is being sent, and frees it after a rejection', function (): void {
@@ -310,7 +352,7 @@ it('refuses to reject a campaign while it is being sent, and frees it after a re
 
     expect($refusal->reasons)->toBe(['A send of this campaign is in progress. Try again in a moment.'])
         ->and(sending()->status($campaign))->toBe(ApprovalStatus::Pending)
-        ->and(sending()->reject($campaign, 'aeb-approver', 'Wrong date.'))->toBe(['canceled' => 0, 'sending' => 0])
+        ->and(sending()->reject($campaign, 'aeb-approver', 'Wrong date.'))->toBe(['canceled' => 0, 'started' => 0])
         ->and(Cache::lock($name, 5)->get())->toBeTrue();
 });
 
