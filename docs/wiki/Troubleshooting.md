@@ -4,6 +4,7 @@ One entry per symptom: the message or behavior, its cause, and the fix.
 - [The site stops at boot naming an email set](#the-site-stops-at-boot-naming-an-email-set)
 - [A campaign will not save, naming a set](#a-campaign-will-not-save-naming-a-set)
 - [A sent or scheduled campaign never goes out](#a-sent-or-scheduled-campaign-never-goes-out)
+- [Every approved campaign needs approving again after an update](#every-approved-campaign-needs-approving-again-after-an-update)
 - [Preflight blocks the sender's domain](#preflight-blocks-the-senders-domain)
 - [Fixed](#fixed)
 

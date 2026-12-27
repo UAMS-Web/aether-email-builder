@@ -64,4 +64,4 @@ Every sent campaign has a public page at `<your site>/email-archive/<campaign id
 
 - [Reference](Reference.md): the palette, preflight limits, extra templates and the other settings.
 - [Preflight](Preflight.md): the rules, and how a host adds its own.
-- [Dispatchers](Dispatchers.md): how a checked campaign will be handed to a sending service.
+- [Dispatchers](Dispatchers.md): how a checked campaign is approved and handed to a sending service.
