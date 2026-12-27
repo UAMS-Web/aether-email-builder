@@ -317,3 +317,13 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Handing a scheduled list send to Sendy at once, as before, and checking it only then: a change after the hand-over is not caught. Checking the campaign as it stands when due: an edit nobody approved could clear a blocker. Covering every host field in the approval without naming them: any edit, such as to a note, would void it.
 
 **Residual.** A scheduled send depends on a running queue worker, and goes out late when the worker was down. It no longer appears in Sendy before it goes out. A list send already handed to Sendy by an earlier release goes out from there unchecked, and a one-off an earlier release scheduled cannot be canceled and is checked against the campaign as it is. A check that cannot be made when the send is due, such as a failed DNS lookup, stops the send for good rather than being tried again.
+
+## 2026-12-27: A due send asks each content source whether what it lists is still public (#114)
+
+**Decision.** `ContentItem` carries an optional identifier, frozen with the send. When a scheduled send is due, each source that implements `ChecksListedContent` is asked about each frozen item, and an item that is no longer public blocks the send, named in its record. The interface is optional, and a source without it works as before with its items unchecked. Whoever scheduled a send is emailed when it is stopped before anyone could receive it.
+
+**Why.** What a set lists is read once, at the compile, so a post unpublished while a send waited still went out. A person is needed to correct and approve the campaign again, and at that hour nobody is looking at the send record.
+
+**Rejected.** Comparing the frozen list with a fresh one: a set of the newest posts changes whenever something is published, and that is no reason to stop a send. Compiling again without the item: it would send what nobody approved. Adding the method to `ContentSource`: every host's source would stop loading on the upgrade. Finding an item by its address: an address can change while the item stays public.
+
+**Residual.** A host's source is not checked until it implements the interface. A send frozen by an earlier release has no identifiers, so its items are not checked. An item that changed its address while the send waited goes out with the old one. A send left `uncertain` is not reported by email. The default sources still know nothing of page protection, so an entry protected while a send waits goes out, as it could be listed in the first place.

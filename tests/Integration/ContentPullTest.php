@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
 use Statamic\Auth\File\User as UserObject;
@@ -20,15 +21,18 @@ use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Email;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendTestEmail;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Content\ChecksListedContent;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentItem;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSelection;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSource;
 use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
+use UAMSWeb\Aether\EmailBuilder\Content\EntriesSource;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Fieldtypes\EmailContent;
+use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
@@ -91,6 +95,143 @@ function pulledCampaign(array $values = [], string $set = 'email_news', string $
     ]);
 
     return $entry;
+}
+
+/**
+ * Set up what a send needs: a sender whose domain passes, a published list, and a store and dispatcher of the test's own.
+ *
+ * @param  string  $directory  The test's own directory.
+ */
+function pulledSending(string $directory): void
+{
+    config([
+        'aether-email-builder.brand.default.postal_address' => "100 Main Street\nSpringfield, AR 72000",
+        'aether-email-builder.sending.senders' => ['news' => ['name' => 'UAMS News', 'email' => 'news@example.org']],
+        'aether-email-builder.sending.dkim_selectors' => ['example.org' => ['s1']],
+    ]);
+    app()->forgetInstance(Senders::class);
+    app()->instance(SendStore::class, new SendStore(Storage::build(['driver' => 'local', 'root' => $directory.'/sends'])));
+    app()->instance(DnsResolver::class, new class implements DnsResolver
+    {
+        public function txt(string $host): array
+        {
+            return match ($host) {
+                'example.org' => ['v=spf1 ~all'],
+                '_dmarc.example.org' => ['v=DMARC1; p=none'],
+                's1._domainkey.example.org' => ['v=DKIM1; p=MIGf'],
+                default => [],
+            };
+        }
+    });
+    app()->instance(CampaignDispatcher::class, new LogDispatcher(new NullLogger));
+
+    $lists = Collection::make('campaign_lists');
+    $lists->sites(['default']);
+    $lists->save();
+
+    $list = Entry::make();
+    if (! $list instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $list->id('aeb-pull-list');
+    $list->collection($lists);
+    $list->data(['title' => 'Monthly', 'sendy_list_id' => 'sendy-news']);
+    $list->save();
+}
+
+/**
+ * A saved campaign holding one content set, with its sending fields filled.
+ *
+ * @param  array<string, mixed>  $values  The set's values.
+ * @param  array<string, mixed>  $data  Data over the campaign's.
+ * @param  string  $set  The set.
+ */
+function sendablePull(array $values = [], array $data = [], string $set = 'email_news'): EntryObject
+{
+    $campaign = pulledCampaign($values, $set);
+    $campaign->merge(['subject' => 'News', 'author' => 'aeb-author', 'lists' => ['aeb-pull-list'], 'sender' => 'news', 'tracking' => 'aggregate', ...$data]);
+    $campaign->save();
+
+    return $campaign;
+}
+
+/**
+ * Schedule a campaign holding one content set for tomorrow, and give its send's identifier.
+ *
+ * @param  array<string, mixed>  $values  The set's values.
+ * @param  string  $set  The set.
+ */
+function scheduledPull(array $values = [], string $set = 'email_news'): string
+{
+    Queue::fake();
+    config(['queue.default' => 'database']);
+    $campaign = sendablePull($values, ['send_at' => now()->addDay()->startOfMinute()->toAtomString()], $set);
+    app(CampaignSending::class)->approve($campaign, 'aeb-approver');
+
+    return app(CampaignSending::class)->send($campaign, 'aeb-sender');
+}
+
+/**
+ * Run a send's job once it is due, and give what became of the send.
+ *
+ * @param  string  $id  The send's identifier.
+ * @return array{state: mixed, messages: list<mixed>} Its state, and the message of each content blocker.
+ */
+function duePull(string $id): array
+{
+    test()->travel(2)->days();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), new LogDispatcher(new NullLogger), app(CampaignSending::class));
+    $outcome = app(SendStore::class)->outcome($id) ?? [];
+    $blockers = is_array($outcome['blockers'] ?? null) ? $outcome['blockers'] : [];
+
+    return ['state' => $outcome['state'] ?? null, 'messages' => array_values(collect($blockers)->where('rule', CampaignSending::CONTENT_WITHDRAWN)->pluck('message')->all())];
+}
+
+/**
+ * A saved post, failing when there is none.
+ *
+ * @param  string  $id  Its identifier.
+ */
+function savedPost(string $id): EntryObject
+{
+    $entry = Entry::find($id);
+
+    return $entry instanceof EntryObject ? $entry : throw new RuntimeException("There is no post '{$id}'.");
+}
+
+/**
+ * A source that lists one item, and answers for it when a send is due.
+ *
+ * @param  string  $itemId  The identifier it gives the item.
+ * @param  bool|null  $answer  Whether the item may still be listed, or null to fail.
+ */
+function answeringSource(string $itemId, ?bool $answer): ChecksListedContent
+{
+    return new readonly class($itemId, $answer) implements ChecksListedContent
+    {
+        public function __construct(private string $itemId, private ?bool $answer) {}
+
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function fields(): array
+        {
+            return [];
+        }
+
+        public function select(array $values, SendingSite $site): ContentSelection
+        {
+            return new ContentSelection([new ContentItem('Health fair', 'https://events.example.org/fair', id: $this->itemId)]);
+        }
+
+        public function mayStillList(string $id, SendingSite $site): bool
+        {
+            return $this->answer ?? throw new RuntimeException('The feed timed out.');
+        }
+    };
 }
 
 uses(PreventsSavingStacheItemsToDisk::class);
@@ -220,45 +361,10 @@ it('offers a content set in the editor only when it has a source, with the sourc
 });
 
 it('keeps what it pulled in the sent copy and the archive page, whatever the post says later', function (): void {
-    config([
-        'aether-email-builder.brand.default.postal_address' => "100 Main Street\nSpringfield, AR 72000",
-        'aether-email-builder.sending.senders' => ['news' => ['name' => 'UAMS News', 'email' => 'news@example.org']],
-        'aether-email-builder.sending.dkim_selectors' => ['example.org' => ['s1']],
-    ]);
-    app()->forgetInstance(Senders::class);
-    app()->instance(SendStore::class, new SendStore(Storage::build(['driver' => 'local', 'root' => $this->contentDirectory.'/sends'])));
-    app()->instance(DnsResolver::class, new class implements DnsResolver
-    {
-        public function txt(string $host): array
-        {
-            return match ($host) {
-                'example.org' => ['v=spf1 ~all'],
-                '_dmarc.example.org' => ['v=DMARC1; p=none'],
-                's1._domainkey.example.org' => ['v=DKIM1; p=MIGf'],
-                default => [],
-            };
-        }
-    });
-    app()->instance(CampaignDispatcher::class, new LogDispatcher(new NullLogger));
-
-    $lists = Collection::make('campaign_lists');
-    $lists->sites(['default']);
-    $lists->save();
-
-    $list = Entry::make();
-    if (! $list instanceof EntryObject) {
-        throw new RuntimeException('Statamic made no entry.');
-    }
-
-    $list->id('aeb-pull-list');
-    $list->collection($lists);
-    $list->data(['title' => 'Monthly', 'sendy_list_id' => 'sendy-news']);
-    $list->save();
+    pulledSending($this->contentDirectory);
 
     $post = pulledPost('original', '2026-03-01');
-    $campaign = pulledCampaign();
-    $campaign->merge(['subject' => 'News', 'author' => 'aeb-author', 'lists' => ['aeb-pull-list'], 'sender' => 'news', 'tracking' => 'aggregate']);
-    $campaign->save();
+    $campaign = sendablePull();
 
     $sending = app(CampaignSending::class);
     $sending->approve($campaign, 'aeb-approver');
@@ -433,4 +539,100 @@ it('mails a test carrying what the news, people and events sets list, with the d
     expect((string) $email->getHtmlBody())
         ->toContain('<meta name="color-scheme" content="light dark">')
         ->toContain('@media (prefers-color-scheme: dark)');
+});
+
+it('does not dispatch a due send that lists a post no longer public, picked or among the newest', function (bool $picked, string $change): void {
+    pulledSending($this->contentDirectory);
+    $kept = pulledPost('kept', '2026-01-01');
+    $gone = pulledPost('gone', '2026-02-01');
+    $id = scheduledPull($picked ? ['picks' => [$kept, $gone]] : []);
+    $post = savedPost($gone);
+    if ($change === 'deleted') {
+        $post->delete();
+    } else {
+        $post->published(false);
+        $post->save();
+    }
+
+    expect(duePull($id))->toBe(['state' => 'blocked', 'messages' => ["Block 0 lists 'Gone', which is no longer public."]]);
+})->with(['picked' => true, 'newest' => false])->with(['unpublished', 'deleted']);
+
+it('dispatches a due send as it was frozen while everything it lists is public, whatever is newer or edited', function (bool $picked): void {
+    pulledSending($this->contentDirectory);
+    $post = pulledPost('original', '2026-01-01');
+    $id = scheduledPull($picked ? ['picks' => [$post]] : ['limit' => 1]);
+    pulledPost('newer', '2026-02-01');
+    $entry = savedPost($post);
+    $entry->set('title', 'Rewritten');
+    $entry->save();
+
+    expect(duePull($id))->toBe(['state' => 'sent', 'messages' => []])
+        ->and(app(SendStore::class)->record($id)?->message->html->html)->toContain('Original')->not->toContain('Rewritten')->not->toContain('Newer');
+})->with(['picked' => true, 'newest' => false]);
+
+it('asks a host’s source about the items it gave an identifier, and stops a due send it cannot answer for', function (string $itemId, ?bool $answer, string $state, array $messages): void {
+    /** @var list<string> $messages */
+    pulledSending($this->contentDirectory);
+    app(ContentSources::class)->register('email_events', answeringSource($itemId, $answer));
+
+    expect(duePull(scheduledPull(set: 'email_events')))->toBe(['state' => $state, 'messages' => $messages]);
+})->with([
+    'still public' => ['fair-1', true, 'sent', []],
+    'withdrawn' => ['fair-1', false, 'blocked', ["Block 0 lists 'Health fair', which is no longer public."]],
+    'failing' => ['fair-1', null, 'blocked', ["What block 0 lists could not be checked with the source of 'email_events'."]],
+    'no identifier' => ['', false, 'sent', []],
+]);
+
+it('sends a due send whose source answers nothing about its items, and stops one whose source is gone', function (bool $removed): void {
+    pulledSending($this->contentDirectory);
+    $source = new class implements ContentSource
+    {
+        public bool $usable = true;
+
+        public function available(): bool
+        {
+            return $this->usable;
+        }
+
+        public function fields(): array
+        {
+            return [];
+        }
+
+        public function select(array $values, SendingSite $site): ContentSelection
+        {
+            return new ContentSelection([new ContentItem('Health fair', 'https://events.example.org/fair', id: 'fair-1')]);
+        }
+    };
+    app(ContentSources::class)->register('email_events', $source);
+
+    $id = scheduledPull(set: 'email_events');
+    $source->usable = ! $removed;
+
+    expect(duePull($id))->toBe($removed
+        ? ['state' => 'blocked', 'messages' => ["What block 0 lists could not be checked with the source of 'email_events'."]]
+        : ['state' => 'sent', 'messages' => []]);
+})->with(['kept' => false, 'removed' => true]);
+
+it('keeps the identifier of an entry whose driver numbers them, so it can be asked about later', function (): void {
+    $entry = Entry::make();
+    if (! $entry instanceof EntryObject) {
+        throw new RuntimeException('Statamic made no entry.');
+    }
+
+    $entry->id(7);
+    $entry->collection('posts');
+    $entry->locale('default');
+    $entry->slug('numbered');
+    $entry->date('2026-01-01');
+    $entry->data(['title' => 'Numbered']);
+    Entry::partialMock()->shouldReceive('find')->with('7')->andReturn($entry);
+    $site = Site::get('default');
+    if (! $site instanceof SendingSite) {
+        throw new RuntimeException('There is no site.');
+    }
+
+    $items = new EntriesSource('posts')->select(['picks' => ['7']], $site)->items;
+
+    expect(array_map(static fn (ContentItem $item): string => $item->id, $items))->toBe(['7']);
 });

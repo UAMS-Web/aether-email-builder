@@ -7,6 +7,8 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -41,6 +43,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
+use UAMSWeb\Aether\EmailBuilder\Mail\StoppedSendMail;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -1344,3 +1347,135 @@ it('blocks no due send that replies to its author over the sender’s own reply 
 
     expect(sending()->dueBlockers('to-author', $toAuthor))->toBe([]);
 });
+
+/**
+ * A dispatcher that fails every send with one answer.
+ *
+ * @param  bool  $uncertain  Whether the service may have taken the send.
+ */
+function failingDispatcher(bool $uncertain): CampaignDispatcher
+{
+    return new readonly class($uncertain) implements CampaignDispatcher
+    {
+        public function __construct(private bool $uncertain) {}
+
+        public function service(): string
+        {
+            return 'Sendy';
+        }
+
+        public function dispatch(SendRecord $record): DispatchResult
+        {
+            throw $this->uncertain
+                ? DispatchFailed::uncertain('Sendy', $record->id, 'No answer.')
+                : DispatchFailed::refused('Sendy', $record->id, 'Invalid API key');
+        }
+    };
+}
+
+it('emails whoever scheduled a send when it is stopped at its time, with why, and not when it may have gone', function (string $case, ?string $reason): void {
+    Mail::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    [, $id] = scheduledSend(['title' => "Spring\nnews"]);
+    test()->travel(2)->days();
+    $job = new DispatchCampaignSend($id);
+    if ($case === 'blocked') {
+        config(['aether-email-builder.brand.default.postal_address' => null]);
+    }
+
+    if ($case === 'failed') {
+        $job->failed(new RuntimeException('Secret detail.'));
+    } else {
+        $job->handle(app(SendStore::class), match ($case) {
+            'refused' => failingDispatcher(false),
+            'uncertain' => failingDispatcher(true),
+            default => recordingDispatcher(),
+        }, sending());
+    }
+
+    if ($reason === null) {
+        Mail::assertNothingOutgoing();
+
+        return;
+    }
+
+    Mail::assertQueuedCount(1);
+    Mail::assertQueued(StoppedSendMail::class, fn (StoppedSendMail $mail): bool => $mail->hasTo('aeb-sender@example.test')
+        && $mail->envelope()->subject === 'Not sent: Spring news'
+        && str_contains($mail->textPart(), 'The campaign "Spring news" was due to go out')
+        && str_contains($mail->textPart(), '- ')
+        && str_contains($mail->textPart(), $reason)
+        && ! str_contains($mail->textPart(), 'Secret detail'));
+})->with([
+    'blocked by a rule' => ['blocked', 'postal address'],
+    'refused by the service' => ['refused', 'Sendy refused it: Invalid API key'],
+    'an error before the hand-over' => ['failed', "The site's log says what it was."],
+    'an uncertain answer' => ['uncertain', null],
+    'sent' => ['sent', null],
+]);
+
+it('emails nobody about a stopped send that had no time set', function (): void {
+    Mail::fake();
+    Queue::fake();
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    $campaign = sendingCampaign();
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), failingDispatcher(false), sending());
+
+    Mail::assertNothingOutgoing();
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('refused');
+});
+
+it('keeps a stopped send’s outcome, and logs it, when the email cannot be sent', function (string $case, string $level): void {
+    $user = sendingUser('aeb-sender', []);
+    if ($case === 'no address') {
+        $user->email('');
+    }
+
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    if ($case === 'mail down') {
+        Mail::shouldReceive('to')->once()->andThrow(new RuntimeException('The mailer is down.'));
+    } else {
+        Mail::fake();
+    }
+
+    [, $id] = scheduledSend();
+    config(['aether-email-builder.brand.default.postal_address' => null]);
+    test()->travel(2)->days();
+    $log = Log::spy();
+
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), recordingDispatcher(), sending());
+
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('blocked');
+    $log->shouldHaveReceived($level)->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'scheduled campaign send was stopped') && ($context['send_record'] ?? null) === $id)->once();
+})->with(['no address' => ['no address', 'warning'], 'mail down' => ['mail down', 'error']]);
+
+it('tells whoever scheduled a stopped send before its addresses are purged, which could fail', function (string $case): void {
+    [, $id] = scheduledSend(['audience' => 'addresses', 'lists' => []]);
+    $user = sendingUser('aeb-sender', []);
+    User::partialMock()->shouldReceive('find')->with('aeb-sender')->andReturn($user);
+    if ($case === 'blocked') {
+        config(['aether-email-builder.brand.default.postal_address' => null]);
+    }
+
+    $held = null;
+    Mail::shouldReceive('to')->once()->andReturnUsing(function () use (&$held, $id): never {
+        $held = app(SendStore::class)->record($id) instanceof SendRecord;
+
+        throw new RuntimeException('The mailer is down.');
+    });
+    test()->travel(2)->days();
+    $job = new DispatchCampaignSend($id);
+    if ($case === 'failed') {
+        $job->failed(new RuntimeException('The rule failed.'));
+    } else {
+        $job->handle(app(SendStore::class), failingDispatcher(false), sending());
+    }
+
+    expect($held)->toBeTrue()
+        ->and(app(SendStore::class)->record($id))->toBeNull();
+})->with(['blocked', 'refused', 'failed']);

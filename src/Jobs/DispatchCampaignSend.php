@@ -18,6 +18,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\Sending\StoppedSendNotice;
 
 /**
  * Hands one frozen send to the dispatcher, once, unless preflight blocks it by then.
@@ -25,7 +26,8 @@ use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
  * It runs once and is never retried: a dispatch the service may have taken without confirming
  * must be checked in the service by a person, not tried again, or the campaign could go out twice.
  * A send whose outcome is already recorded is left alone for the same reason. Once a one-off send
- * has an outcome, its addresses are reduced to their count and hash.
+ * has an outcome, its addresses are reduced to their count and hash. Whoever scheduled a send is
+ * emailed when it is stopped before anyone could receive it.
  */
 #[Tries(1)]
 final class DispatchCampaignSend implements ShouldQueue
@@ -93,6 +95,12 @@ final class DispatchCampaignSend implements ShouldQueue
     {
         $store = app(SendStore::class);
         $state = $store->outcome($this->sendId)['state'] ?? null;
+
+        // Tell first, since recording it below can fail too and nothing runs this again
+        if ($state === 'frozen') {
+            app(StoppedSendNotice::class)->stopped($this->sendId, [__("The send could not be checked or handed over because of an error. The site's log says what it was.")]);
+        }
+
         if ($state === 'frozen' || $state === 'dispatching') {
             $store->jobFailed($this->sendId, $exception);
         }
@@ -125,6 +133,8 @@ final class DispatchCampaignSend implements ShouldQueue
         $blockers = $sending->dueBlockers($this->sendId, $record);
         if ($blockers !== []) {
             $store->blocked($this->sendId, $blockers);
+            // Before the purge: were that to fail, this job would not run again to tell anyone
+            app(StoppedSendNotice::class)->stopped($this->sendId, array_map(static fn (Finding $finding): string => $finding->message, $blockers));
             $store->purgeRecipients($this->sendId, keepPasted: true);
             Log::error('A campaign send was not dispatched: preflight blocked it when it was due.', ['send_record' => $this->sendId, 'rules' => array_map(static fn (Finding $finding): string => $finding->rule, $blockers)]);
 
@@ -137,6 +147,11 @@ final class DispatchCampaignSend implements ShouldQueue
             $store->dispatched($this->sendId, $dispatcher->dispatch($record->whenDue()));
         } catch (DispatchFailed $dispatchFailed) {
             $store->failed($this->sendId, $dispatchFailed);
+            // One the service may have taken is not called stopped: a person must look in the service
+            if (! $dispatchFailed->uncertain) {
+                app(StoppedSendNotice::class)->stopped($this->sendId, [__(':service refused it: :answer', ['service' => $dispatchFailed->service, 'answer' => $dispatchFailed->answer])]);
+            }
+
             Log::error('A campaign send failed.', ['send_record' => $this->sendId, 'service' => $dispatchFailed->service, 'uncertain' => $dispatchFailed->uncertain, 'exception' => $dispatchFailed]);
         }
 

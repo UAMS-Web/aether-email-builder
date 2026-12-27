@@ -73,6 +73,8 @@ Name every field a rule reads. A rule runs when a campaign is approved, when it 
 
 A covered field that changes on a list while a scheduled send waits stops that send too, since the approval was given for the value before.
 
+Since v0.6.0 a news item, person or event that is no longer public stops a due send as well. That is a check of the send's own rather than a rule, recorded as `send.content_public`; see [Dispatchers](Dispatchers.md#scheduled-sends).
+
 When a send is due, a rule sees the campaign as it was frozen and the lists as they are now ([Dispatchers](Dispatchers.md#the-flow)).
 
 ## Reference
