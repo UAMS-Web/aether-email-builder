@@ -336,4 +336,4 @@ The email content field also preloads each set's new values and defaults on a sa
 
 **Rejected.** One email with a changed sentence: the two ask for opposite things, sending again or not. Repeating the service's answer: it is another system's text, and the send record and the log hold it.
 
-**Residual.** Where the queue fails a job that then finishes well, the email has gone out although the record ends as sent. A job that gives up because another run holds the send is only logged.
+**Residual.** Where the queue fails a job that then finishes well, the email has gone out although the record ends as sent. Where that job then ends in a clear refusal, the email of #114 follows, which corrects the first. A job that gives up because another run holds the send is only logged.

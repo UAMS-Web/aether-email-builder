@@ -57,9 +57,11 @@ final readonly class StoppedSendNotice
         $this->tell(
             $sendId,
             'may have gone out',
-            static fn (string $title): ?Mailable => Cache::add('aether-email-builder:uncertain:'.$sendId, true, now()->addWeek())
-                ? new UncertainSendMail($title, $service ?? app(CampaignDispatcher::class)->service())
-                : null,
+            static function (string $title) use ($sendId, $service): ?Mailable {
+                $mail = new UncertainSendMail($title, $service ?? app(CampaignDispatcher::class)->service());
+
+                return Cache::add('aether-email-builder:uncertain:'.$sendId, true, now()->addWeek()) ? $mail : null;
+            },
         );
     }
 

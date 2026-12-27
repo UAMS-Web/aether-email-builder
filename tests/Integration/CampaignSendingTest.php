@@ -1514,9 +1514,9 @@ it('emails whoever scheduled a send that may have gone out, to check the service
 
         return $mail->hasTo('aeb-sender@example.test')
             && $mail->envelope()->subject === 'May have gone out: Spring news'
-            && str_contains($text, 'The campaign "Spring news" was due to go out, but the sending service (Sendy) did not confirm it.')
+            && str_contains($text, 'The campaign "Spring news" was due to go out, but this site could not confirm that it did.')
             && str_contains($text, 'Do not send it again until you know')
-            && str_contains($mail->render(), 'look in the sending service')
+            && str_contains($mail->render(), 'look in the sending service (Sendy)')
             && ! str_contains($text, 'It was sent to nobody')
             && ! str_contains($text, 'pat@example.org')
             && ! str_contains($text, 'No answer.')
