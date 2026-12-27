@@ -76,10 +76,11 @@ final readonly class CampaignCompiler
      * Read what a campaign entry is compiled from.
      *
      * @param  Entry  $entry  The campaign.
+     * @param  list<array<string, mixed>>|null  $blocks  The blocks of a send already frozen, taken in place of reading the content and what it lists again.
      *
      * @throws InvalidArgumentException When the entry's blueprint is not a registered template, it has no site, or its content is not a list of blocks.
      */
-    public function read(Entry $entry): CampaignSource
+    public function read(Entry $entry, ?array $blocks = null): CampaignSource
     {
         // Find the template the campaign was written on
         // An entry whose blueprint was removed, such as one for a template no longer registered, has none
@@ -128,7 +129,7 @@ final readonly class CampaignCompiler
         return new CampaignSource(
             $template,
             // What a content block lists is read now, so the compiled email holds it as it was
-            $this->content->fill($this->contentBlocks($entry, $site), $site),
+            $blocks ?? $this->content->fill($this->contentBlocks($entry, $site), $site),
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),

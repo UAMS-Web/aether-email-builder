@@ -158,14 +158,21 @@ final readonly class SendStore
      * @param  string  $approvedBy  The identifier of the user who approved it.
      * @param  array<string, mixed>  $values  The campaign's field values, which the send is checked against again when it is due.
      * @param  string  $template  The handle of the campaign's template.
+     * @param  list<array<string, mixed>>|null  $blocks  The blocks the message was compiled from, with what each content block listed.
      *
      * @throws RuntimeException When a send of this identifier is already frozen.
      */
-    public function freeze(SendRecord $record, string $campaignId, string $site, string $sentBy, string $approvedBy, array $values = [], string $template = ''): void
+    public function freeze(SendRecord $record, string $campaignId, string $site, string $sentBy, string $approvedBy, array $values = [], string $template = '', ?array $blocks = null): void
     {
         $path = $this->sendPath($record->id);
         if ($this->disk->exists($path)) {
             throw new RuntimeException("The send '{$record->id}' is already frozen.");
+        }
+
+        // List a scheduled send under its campaign, so it can be canceled before its time. It is
+        // listed first: a listed send with no record is ignored, and one not listed is stranded
+        if ($record->sendAt instanceof DateTimeImmutable) {
+            $this->write($this->scheduledPath($campaignId), ['campaign' => $campaignId, 'sends' => [...$this->waiting($campaignId), $record->id]]);
         }
 
         $this->write($path, [
@@ -186,16 +193,12 @@ final readonly class SendStore
             'fields' => $record->fields,
             'values' => $values,
             'template' => $template,
+            'blocks' => $blocks,
             'sent_by' => $sentBy,
             'approved_by' => $approvedBy,
             'frozen_at' => (new DateTimeImmutable)->format(DATE_ATOM),
             'outcome' => ['state' => 'frozen'],
         ]);
-
-        // List a scheduled send under its campaign, so it can be canceled before its time
-        if ($record->sendAt instanceof DateTimeImmutable) {
-            $this->write($this->scheduledPath($campaignId), ['campaign' => $campaignId, 'sends' => [...$this->waiting($campaignId), $record->id]]);
-        }
     }
 
     /**
@@ -265,10 +268,10 @@ final readonly class SendStore
     /**
      * The campaign a send was frozen from, as it stood then, or null when there is no such send.
      *
-     * A send frozen before its campaign's values were kept has none of them, and no template.
+     * A send frozen before its campaign's values were kept has none of them, no template and no blocks.
      *
      * @param  string  $id  The send's identifier.
-     * @return array{id: string, values: array<string, mixed>, template: string}|null
+     * @return array{id: string, values: array<string, mixed>, template: string, blocks: list<array<string, mixed>>|null}|null
      *
      * @throws RuntimeException When the stored send cannot be read.
      */
@@ -280,6 +283,7 @@ final readonly class SendStore
             'id' => self::string($data, 'campaign'),
             'values' => self::named($data['values'] ?? null),
             'template' => is_string($data['template'] ?? null) ? $data['template'] : '',
+            'blocks' => is_array($data['blocks'] ?? null) ? array_values(array_map(self::named(...), $data['blocks'])) : null,
         ];
     }
 
@@ -731,7 +735,7 @@ final readonly class SendStore
      */
     private function write(string $path, array $data): void
     {
-        if (! $this->disk->put($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))) {
+        if (! $this->disk->put($path, json_encode($data, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))) {
             throw new RuntimeException("The file '{$path}' could not be written.");
         }
     }

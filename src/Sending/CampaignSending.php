@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Statamic\Auth\User;
+use Statamic\Entries\Collection as EntryCollection;
 use Statamic\Entries\Entry;
 use Statamic\Facades\Entry as Entries;
 use Statamic\Facades\Site;
@@ -21,6 +22,7 @@ use Statamic\Fields\Blueprint;
 use Statamic\Sites\Site as SiteObject;
 use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignSource;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
@@ -80,7 +82,12 @@ final readonly class CampaignSending
     public const string LISTS_CHANGED = 'send.lists_as_approved';
 
     /**
-     * The authority of the two blockers a due send can have beside the rules'.
+     * The rule identifier of a due send whose sender is no longer the one approved.
+     */
+    public const string SENDER_CHANGED = 'send.sender_as_approved';
+
+    /**
+     * The authority of the blockers a due send can have beside the rules'.
      */
     private const string APPROVAL = 'The approval: only what was approved, and can still be checked, is sent';
 
@@ -177,9 +184,10 @@ final readonly class CampaignSending
     /**
      * Each blocker of a frozen send now that it is due; none means it can be dispatched.
      *
-     * The rules see the campaign as it was frozen, its values, template and compiled message, so
-     * an edit since cannot clear or add a blocker. They see the lists, the settings and
-     * anything else they look up as they are now.
+     * The rules see the campaign as it was frozen, its values, template, blocks and compiled
+     * message, so an edit since cannot clear or add a blocker. They see the lists, the settings
+     * and anything else they look up as they are now, so a sender or a list that is no longer the
+     * one approved is a blocker of its own: the rules would check another than the send goes with.
      *
      * @param  string  $sendId  The send's identifier.
      * @param  SendRecord  $record  The frozen send.
@@ -197,17 +205,28 @@ final readonly class CampaignSending
         // Put the campaign back as it was frozen, on a copy that is never saved
         $campaign = clone $entry;
         if ($frozen['values'] !== []) {
+            // The values include those it inherited, so it needs no origin, which may have changed
+            $campaign->origin(null);
             $campaign->data($frozen['values']);
             $campaign->blueprint($frozen['template']);
         }
 
-        // A list that is no longer published is one no rule sees, so check that each is still there
+        // The send goes from the frozen sender, and the rules look the sender up again
         $blockers = [];
-        if (! $record->isOneOff() && $this->sendyListIds($campaign) !== $record->listIds) {
-            $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A list the campaign goes to was unpublished, deleted or given another Sendy list ID after the campaign was approved.'), self::APPROVAL);
+        $sender = $this->sender($campaign);
+        $toAuthor = $campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true;
+        if (! $sender instanceof Sender || [$sender->name, $sender->email] !== [$record->sender->name, $record->sender->email] || (! $toAuthor && $sender->replyTo !== $record->sender->replyTo)) {
+            $blockers[] = Finding::blocker(self::SENDER_CHANGED, __('The sender was removed from the approved senders, or its name or an address changed, after the campaign was approved.'), self::APPROVAL);
         }
 
-        return [...$blockers, ...$this->preflight->check($campaign, $record->message)->blockers()];
+        // A list that is no longer published is one no rule sees, so check that each is still there
+        if (! $record->isOneOff() && $this->sendyListIds($campaign) !== $record->listIds) {
+            $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A list the campaign goes to was unpublished, deleted or given another Sendy list ID after the campaign was approved.'), self::APPROVAL);
+        } elseif (! $this->listFieldsHold($campaign, $record->fields['lists'])) {
+            $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A field the approval covers changed on a list the campaign goes to after the campaign was approved.'), self::APPROVAL);
+        }
+
+        return [...$blockers, ...$this->preflight->check($campaign, $record->message, $frozen['blocks'])->blockers()];
     }
 
     /**
@@ -347,13 +366,13 @@ final readonly class CampaignSending
 
         // Compile the record once and check that it is what was approved, so what is frozen is
         // exactly what the approval covers, even if something the compiler reads moved meanwhile
-        $record = $this->record($campaign, strtolower((string) Str::ulid()));
+        $source = $this->compiler->read($campaign);
+        $record = $this->record($campaign, strtolower((string) Str::ulid()), $source);
         if (! $approval->approves(self::recordHash($record))) {
             throw new SendRefused(__('The campaign was not sent.'), [__('The campaign changed after it was approved, so it needs approving again.')]);
         }
 
         // Freeze it, then use the approval up before queueing, so a second click cannot send it twice
-        $values = $campaign->values();
         $blueprint = $campaign->blueprint();
         $this->store->freeze(
             $record,
@@ -361,8 +380,9 @@ final readonly class CampaignSending
             self::site($campaign),
             $userId,
             $approval->userId,
-            $values instanceof Collection ? array_filter($values->all(), is_string(...), ARRAY_FILTER_USE_KEY) : [],
+            self::storedValues($campaign),
             $blueprint instanceof Blueprint && is_string($template = $blueprint->handle()) ? $template : '',
+            $source->blocks,
         );
         $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Sent, $approval->userId, $approval->at, $record->id, $approval->fingerprint));
 
@@ -410,7 +430,7 @@ final readonly class CampaignSending
      * @param  Entry  $campaign  The campaign.
      * @param  string  $userId  The identifier of the user who cancels.
      *
-     * @throws SendRefused When none is waiting, or one is being dispatched.
+     * @throws SendRefused When none is waiting, or one is being dispatched; any other is canceled all the same.
      */
     public function cancel(Entry $campaign, string $userId): void
     {
@@ -426,8 +446,13 @@ final readonly class CampaignSending
                 throw new SendRefused(__('The send was not canceled.'), [__('The campaign has no scheduled send waiting.')]);
             }
 
-            foreach ($waiting as $sendId) {
-                $this->cancelWaiting($campaign, $sendId, $userId);
+            // Cancel each that can be, whatever becomes of another
+            $canceled = array_filter($waiting, fn (string $sendId): bool => $this->cancelWaiting($campaign, $sendId, $userId));
+            if (count($canceled) < count($waiting)) {
+                throw new SendRefused(
+                    $canceled === [] ? __('The send was not canceled.') : __('Not every scheduled send was canceled.'),
+                    [$canceled === [] ? __('Its time has come, and it is being sent.') : __('The time of one has come, and it is being sent. The others are canceled.')],
+                );
             }
         } finally {
             $lock->release();
@@ -440,24 +465,24 @@ final readonly class CampaignSending
      * @param  Entry  $campaign  The campaign.
      * @param  string  $sendId  The send's identifier.
      * @param  string  $userId  The identifier of the user who cancels.
-     *
-     * @throws SendRefused When it is being dispatched, or has gone.
+     * @return bool Whether it was canceled, rather than being dispatched already.
      */
-    private function cancelWaiting(Entry $campaign, string $sendId, string $userId): void
+    private function cancelWaiting(Entry $campaign, string $sendId, string $userId): bool
     {
         // Hold the send as its job does, so it is either canceled or dispatched, never both
-        $lock = Cache::lock(DispatchCampaignSend::lockName($sendId), 120);
+        $lock = Cache::lock(DispatchCampaignSend::lockName($sendId), DispatchCampaignSend::CANCEL_SECONDS);
         if (! $lock->get()) {
-            throw new SendRefused(__('The send was not canceled.'), [__('Its time has come, and it is being sent.')]);
+            return false;
         }
 
         try {
             if (($this->store->outcome($sendId)['state'] ?? null) !== 'frozen') {
-                throw new SendRefused(__('The send was not canceled.'), [__('Its time has come, and it is being sent.')]);
+                return false;
             }
 
-            $this->store->canceled($sendId, $userId);
+            // Drop its addresses first: without them it cannot go, and it can still be canceled again
             $this->store->purgeRecipients($sendId, keepPasted: true);
+            $this->store->canceled($sendId, $userId);
         } finally {
             $lock->release();
         }
@@ -467,6 +492,8 @@ final readonly class CampaignSending
         if ($approval?->status === ApprovalStatus::Sent && $approval->reason === $sendId) {
             $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Approved, $approval->userId, $approval->at, '', $approval->fingerprint));
         }
+
+        return true;
     }
 
     /**
@@ -534,12 +561,6 @@ final readonly class CampaignSending
     }
 
     /**
-     * Each reason the campaign's sending fields cannot make a send record, apart from the time.
-     *
-     * @param  Entry  $campaign  The campaign.
-     * @return list<string>
-     */
-    /**
      * Each reason the campaign's sending fields cannot make a send record now.
      *
      * @param  Entry  $campaign  The campaign.
@@ -566,7 +587,7 @@ final readonly class CampaignSending
      * Whether the queue the send's job goes to can hold it until a time.
      *
      * The `sync`, `deferred` and `background` drivers run a job at once, `null` drops it, and SQS
-     * holds one for 15 minutes at most. A `failover` connection can when each it may use can.
+     * holds one for 15 minutes at most, or not at all on a FIFO queue. A `failover` connection can when each it may use can.
      *
      * @param  DateTimeImmutable  $sendAt  When the send is due.
      * @param  mixed  $connection  The name of the queue connection.
@@ -581,7 +602,7 @@ final readonly class CampaignSending
         return match ($settings['driver'] ?? null) {
             'sync', 'deferred', 'background', 'null', null => false,
             'failover' => $others !== [] && array_all($others, static fn (mixed $other): bool => $other !== $connection && self::queueCanHold($sendAt, $other)),
-            'sqs' => $sendAt->getTimestamp() - time() <= 900,
+            'sqs' => (! is_string($settings['queue'] ?? null) || ! str_ends_with($settings['queue'], '.fifo')) && $sendAt->getTimestamp() - time() <= 900,
             default => true,
         };
     }
@@ -650,22 +671,17 @@ final readonly class CampaignSending
      *
      * @param  Entry  $campaign  The campaign.
      * @param  string  $id  The send's identifier.
+     * @param  CampaignSource|null  $source  What to compile, when it has been read already.
      */
-    private function record(Entry $campaign, string $id): SendRecord
+    private function record(Entry $campaign, string $id, ?CampaignSource $source = null): SendRecord
     {
-        $handle = $campaign->value('sender');
-        $sender = $this->senders->find(is_string($handle) ? $handle : '') ?? throw new SendRefused(__('The campaign was not sent.'), [__('Pick an approved sender.')]);
-        $authorEmail = $campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true ? self::authorEmail($campaign) : null;
-        if ($authorEmail !== null) {
-            $sender = new Sender($sender->name, $sender->email, $authorEmail);
-        }
-
+        $sender = $this->sender($campaign) ?? throw new SendRefused(__('The campaign was not sent.'), [__('Pick an approved sender.')]);
         $oneOff = self::isOneOff($campaign);
         $title = $campaign->value('title');
         $site = Site::get(self::site($campaign));
         $siteName = $site instanceof SiteObject ? $site->name() : null;
 
-        $message = $this->compiler->compile($campaign);
+        $message = $this->compiler->compileSource($source ?? $this->compiler->read($campaign));
 
         return new SendRecord(
             $id,
@@ -680,6 +696,62 @@ final readonly class CampaignSending
             self::site($campaign),
             $this->coveredFields($campaign),
         );
+    }
+
+    /**
+     * The approved sender a campaign names, with replies to its author when it asks for that, or null.
+     *
+     * @param  Entry  $campaign  The campaign.
+     */
+    private function sender(Entry $campaign): ?Sender
+    {
+        $handle = $campaign->value('sender');
+        $sender = $this->senders->find(is_string($handle) ? $handle : '');
+        $authorEmail = $campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true ? self::authorEmail($campaign) : null;
+
+        return $sender instanceof Sender && $authorEmail !== null ? new Sender($sender->name, $sender->email, $authorEmail) : $sender;
+    }
+
+    /**
+     * A campaign's values as they are stored, with those it inherits from its origin and collection.
+     *
+     * A computed field's stored value is kept rather than its result, which would be computed again.
+     *
+     * @param  Entry  $campaign  The campaign.
+     * @return array<string, mixed>
+     */
+    private static function storedValues(Entry $campaign): array
+    {
+        $collection = $campaign->collection();
+        $cascade = $collection instanceof EntryCollection ? $collection->cascade() : null;
+        $origin = $campaign->origin();
+        $data = $campaign->data();
+        $values = [
+            ...($cascade instanceof Collection ? $cascade->all() : []),
+            ...($origin instanceof Entry ? self::storedValues($origin) : []),
+            ...($data instanceof Collection ? $data->all() : []),
+        ];
+
+        return array_filter($values, is_string(...), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Whether each list field frozen with a send still has the value it was frozen with.
+     *
+     * @param  Entry  $campaign  The campaign, as it was frozen.
+     * @param  array<string, array<string, mixed>>  $frozen  The frozen values, by list and then by field.
+     */
+    private function listFieldsHold(Entry $campaign, array $frozen): bool
+    {
+        $now = [];
+        foreach ($this->listsOf($campaign) as $list) {
+            foreach (array_keys($frozen[$list->id] ?? []) as $field) {
+                $now[$list->id][$field] = $list->value($field);
+            }
+        }
+
+        // The frozen values were read back from JSON, so compare both as JSON
+        return json_encode($now, JSON_THROW_ON_ERROR) === json_encode($frozen, JSON_THROW_ON_ERROR);
     }
 
     /**

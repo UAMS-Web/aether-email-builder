@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UAMSWeb\Aether\EmailBuilder\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Queue\InteractsWithQueue;
@@ -33,6 +34,13 @@ final class DispatchCampaignSend implements ShouldQueue
     use Queueable;
 
     /**
+     * The longest a cancellation holds a send, in seconds, which its job waits out.
+     *
+     * The wait stays under the 60 seconds a queue worker gives a job by default.
+     */
+    public const int CANCEL_SECONDS = 30;
+
+    /**
      * The job.
      *
      * @param  string  $sendId  The frozen send's identifier.
@@ -58,9 +66,12 @@ final class DispatchCampaignSend implements ShouldQueue
      */
     public function handle(SendStore $store, CampaignDispatcher $dispatcher, CampaignSending $sending): void
     {
-        // Hold the send while reading and marking it, so two runs of this job cannot both dispatch it
+        // Hold the send while reading and marking it, so two runs of this job cannot both dispatch it.
+        // Someone canceling it holds it briefly, so wait that out: a job that gives up is not run again
         $lock = Cache::lock(self::lockName($this->sendId), 600);
-        if (! $lock->get()) {
+        try {
+            $lock->block(self::CANCEL_SECONDS + 5);
+        } catch (LockTimeoutException) {
             Log::warning('A campaign send was not dispatched: another run holds it.', ['send_record' => $this->sendId]);
 
             return;
@@ -87,7 +98,8 @@ final class DispatchCampaignSend implements ShouldQueue
         }
 
         if ($state !== null) {
-            $store->purgeRecipients($this->sendId);
+            // A send that was never handed over went to nobody, so the campaign keeps its addresses
+            $store->purgeRecipients($this->sendId, keepPasted: $state === 'frozen');
         }
     }
 

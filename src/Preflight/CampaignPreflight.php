@@ -49,11 +49,12 @@ final readonly class CampaignPreflight
      *
      * @param  Entry  $entry  The campaign.
      * @param  CompiledCampaign|null  $frozen  The compiled parts of a send already frozen, which the rules see in place of a new compile.
+     * @param  list<array<string, mixed>>|null  $blocks  The blocks it was compiled from, which the rules see in place of reading the content again.
      */
-    public function check(Entry $entry, ?CompiledCampaign $frozen = null): PreflightResult
+    public function check(Entry $entry, ?CompiledCampaign $frozen = null, ?array $blocks = null): PreflightResult
     {
         try {
-            $source = $this->compiler->read($entry);
+            $source = $this->compiler->read($entry, $blocks);
         } catch (InvalidArgumentException $invalidArgumentException) {
             return new PreflightResult([Finding::blocker(self::UNREADABLE, $invalidArgumentException->getMessage(), self::COMPILER)]);
         }
