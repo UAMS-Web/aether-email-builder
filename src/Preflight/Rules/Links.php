@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Facades\Entry;
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 use UAMSWeb\Aether\EmailBuilder\Links\LinkPass;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
@@ -160,7 +161,7 @@ final readonly class Links implements PreflightRule
                 if (is_string($status) && $status !== 'published') {
                     $title = $entry->value('title');
                     $label = is_string($title) && $title !== '' ? $title : $id;
-                    $findings[] = Finding::blocker(self::ID, "Block {$index}'s rich text links to the entry '{$label}', which is {$status}. Publish it, or link elsewhere.", 'A link to an entry that is not published answers every reader with a missing page');
+                    $findings[] = Finding::blocker(self::ID, BlockNumber::label($index)."'s rich text links to the entry '{$label}', which is {$status}. Publish it, or link elsewhere.", 'A link to an entry that is not published answers every reader with a missing page');
                 }
             }
         }
@@ -206,9 +207,9 @@ final readonly class Links implements PreflightRule
         $text = $link['text'] === '' ? '' : " '{$link['text']}'";
 
         return match ($link['kind']) {
-            'button' => "Block {$link['block']}, the button{$text},",
-            'content item' => "Block {$link['block']}'s listed item{$text}",
-            default => "Block {$link['block']}'s rich-text link{$text}",
+            'button' => BlockNumber::label($link['block']).", the button{$text},",
+            'content item' => BlockNumber::label($link['block'])."'s listed item{$text}",
+            default => BlockNumber::label($link['block'])."'s rich-text link{$text}",
         };
     }
 }

@@ -122,7 +122,7 @@ final class PlainText
 
         // Break lines and paragraphs where the HTML does, then drop the tags
         $html = (string) preg_replace('#<br\s*/?>#i', "\n", $html);
-        $html = (string) preg_replace('#<li\b[^>]*>#i', '- ', $html);
+        $html = self::markListItems($html);
         $html = (string) preg_replace('#</(p|h[1-6]|li|blockquote|ul|ol)>#i', "\n\n", $html);
 
         $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5);
@@ -131,5 +131,44 @@ final class PlainText
         $lines = array_map(trim(...), preg_split('/\R/', $text) ?: []);
 
         return trim((string) preg_replace("/\n{3,}/", "\n\n", implode("\n", $lines)));
+    }
+
+    /**
+     * Start each list item with its number in a numbered list, and with a dash in any other.
+     *
+     * @param  string  $html  The HTML.
+     */
+    private static function markListItems(string $html): string
+    {
+        // The open lists, innermost last: the next item's number, or null for a list without numbers
+        $lists = [];
+
+        return (string) preg_replace_callback('#<(/?)(ol|ul|li)\b([^>]*)>#i', function (array $match) use (&$lists): string {
+            $tag = strtolower($match[2]);
+            if ($match[1] !== '') {
+                if ($tag !== 'li') {
+                    array_pop($lists);
+                }
+
+                return $match[0];
+            }
+
+            if ($tag !== 'li') {
+                $start = preg_match('/\bstart\s*=\s*["\']?(-?\d+)/i', $match[3], $found) === 1 ? (int) $found[1] : 1;
+                $lists[] = $tag === 'ol' ? $start : null;
+
+                return $match[0];
+            }
+
+            $innermost = array_key_last($lists);
+            $number = $innermost === null ? null : $lists[$innermost];
+            if ($number === null) {
+                return '- ';
+            }
+
+            $lists[$innermost] = $number + 1;
+
+            return $number.'. ';
+        }, $html);
     }
 }

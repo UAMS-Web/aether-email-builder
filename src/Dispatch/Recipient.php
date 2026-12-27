@@ -12,6 +12,19 @@ use InvalidArgumentException;
 final readonly class Recipient
 {
     /**
+     * The credentials and suffixes a name may carry after a comma, without their periods.
+     *
+     * The match is exact, case included, so a given name such as `Ma` is not taken for one.
+     */
+    private const array CREDENTIALS = [
+        'Jr', 'Sr', 'II', 'III', 'IV',
+        'MD', 'DO', 'MBBS', 'PhD', 'DrPH', 'PharmD', 'DNP', 'DPT', 'DDS', 'DMD', 'DVM', 'DPM', 'OD', 'EdD', 'PsyD', 'ScD', 'AuD', 'JD',
+        'RN', 'BSN', 'MSN', 'APRN', 'APN', 'CRNA', 'CNM', 'CNP', 'FNP', 'NP', 'LPN', 'PA', 'PA-C', 'RPh', 'RD', 'LD', 'PT', 'OT', 'LCSW', 'LMSW', 'LPC',
+        'MPH', 'MHA', 'MBA', 'MPA', 'MHSA', 'MS', 'MA', 'MSc', 'MEd', 'MSW', 'BS', 'BA', 'CPA', 'Esq',
+        'FACP', 'FACS', 'FAAP', 'FACC', 'FACOG', 'FAAFP', 'FAAN', 'FACHE',
+    ];
+
+    /**
      * The recipient.
      *
      * @param  string  $email  The address.
@@ -35,14 +48,33 @@ final readonly class Recipient
     /**
      * The first word of the name, for the `first_name` merge tag, or nothing.
      *
-     * A name written `Last, First` gives the first word after the comma.
+     * A name written `Last, First` gives the first word after the comma. Credentials and suffixes
+     * after a comma, as in `Pat Doe, MD` or `Doe, Pat, MD`, are no part of it, and a family name
+     * with only those, such as `Doe, MD`, gives nothing, so the tag's fallback is used.
      */
     public function firstName(): string
     {
-        $given = str_contains($this->name, ',') ? substr($this->name, strpos($this->name, ',') + 1) : $this->name;
-        $words = preg_split('/\s+/', trim($given), 2);
+        // Leave out the parts that are only credentials or a suffix
+        $parts = array_values(array_filter(array_map(trim(...), explode(',', $this->name)), static fn (string $part): bool => $part !== ''));
+        $names = array_values(array_filter($parts, static fn (string $part): bool => ! self::isCredentials($part)));
 
-        return is_array($words) ? $words[0] : '';
+        // Take `First Last`, or the part after the family name in `Last, First`
+        $given = $names[1] ?? $names[0] ?? '';
+        $words = preg_split('/\s+/', $given) ?: [''];
+
+        return count($names) === 1 && count($parts) > 1 && count($words) === 1 ? '' : $words[0];
+    }
+
+    /**
+     * Whether a part of a name holds only credentials or a suffix, such as `MD`, `Ph.D.` or `Jr.`.
+     *
+     * @param  string  $part  The part, between commas.
+     */
+    private static function isCredentials(string $part): bool
+    {
+        $words = preg_split('/[\s\/]+/', str_replace('.', '', $part)) ?: [];
+
+        return array_diff($words, self::CREDENTIALS) === [];
     }
 
     /**

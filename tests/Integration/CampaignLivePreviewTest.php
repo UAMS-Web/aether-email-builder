@@ -254,7 +254,7 @@ it('checks the rich-text links the editor holds, not the saved ones, on the pref
     Entry::partialMock()->shouldReceive('find')->with('aeb-live-draft')->andReturn($draft);
     $linked = [['type' => 'paragraph', 'content' => [['type' => 'text', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'statamic://entry::aeb-live-draft']]], 'text' => 'the clinic hours']]]];
     $plain = previewData()['email_builder'];
-    $blocker = e("Block 0's rich text links to the entry 'Clinic hours', which is draft.");
+    $blocker = e("Block 1's rich text links to the entry 'Clinic hours', which is draft.");
 
     $added = previewEntry(previewData());
     $added->setSupplement('email_builder', $linked);

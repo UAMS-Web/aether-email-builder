@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace UAMSWeb\Aether\EmailBuilder\Preflight\Rules;
 
+use UAMSWeb\Aether\EmailBuilder\Compiler\BlockNumber;
 use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
 use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
@@ -50,7 +51,7 @@ final readonly class ImageWeight implements PreflightRule
                 $kind = $animated ? 'an animated image' : 'an image';
                 $findings[] = Finding::warning(
                     self::ID,
-                    "Block {$index}, {$kind}, uses '{$asset}', which is ".number_format($bytes).' bytes, over the '.number_format($limit).' byte limit. Use a smaller file, so the email loads quickly on a phone.',
+                    BlockNumber::label($index).", {$kind}, uses '{$asset}', which is ".number_format($bytes).' bytes, over the '.number_format($limit).' byte limit. Use a smaller file, so the email loads quickly on a phone.',
                     'Email guardrail catalog, image weight (UAMS-Web/aether-email-builder#11)',
                 );
             }

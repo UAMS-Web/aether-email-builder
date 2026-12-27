@@ -175,22 +175,22 @@ it('blocks a link a reader cannot follow, naming the block', function (array $bl
     /** @var array<string, mixed> $block */
     expect(linksFindings([$block]))->toBe([$expected]);
 })->with([
-    'an empty link' => [linksText(''), "generic.links blocker: Block 2's rich-text link 'the clinic hours' has no address. A link to an entry that was deleted has none."],
-    'a script link' => [linksText('javascript:alert(1)'), "generic.links blocker: Block 2's rich-text link 'the clinic hours' is a script address. Link to a page instead."],
-    'a malformed link' => [linksText('https://clinic hours.example.org/'), "generic.links blocker: Block 2's rich-text link 'the clinic hours' goes to 'https://clinic hours.example.org/', which is not an absolute https, mailto or tel address."],
-    'another scheme' => [linksText('ftp://files.example.org/a'), "generic.links blocker: Block 2's rich-text link 'the clinic hours' goes to 'ftp://files.example.org/a', which is not an absolute https, mailto or tel address."],
-    'a per-recipient tag' => [linksText('https://example.org/survey?email=[Email]'), "generic.links blocker: Block 2's rich-text link 'the clinic hours' carries a per-recipient value (https://example.org/survey?email=[Email]). Link to the same address for every reader."],
-    'a merge placeholder' => [['type' => 'email_button', 'label' => 'Your survey', 'url' => 'https://example.org/s/%%merge:first_name%%'], "generic.links blocker: Block 2, the button 'Your survey', carries a per-recipient value (https://example.org/s/%%merge:first_name%%). Link to the same address for every reader."],
+    'an empty link' => [linksText(''), "generic.links blocker: Block 3's rich-text link 'the clinic hours' has no address. A link to an entry that was deleted has none."],
+    'a script link' => [linksText('javascript:alert(1)'), "generic.links blocker: Block 3's rich-text link 'the clinic hours' is a script address. Link to a page instead."],
+    'a malformed link' => [linksText('https://clinic hours.example.org/'), "generic.links blocker: Block 3's rich-text link 'the clinic hours' goes to 'https://clinic hours.example.org/', which is not an absolute https, mailto or tel address."],
+    'another scheme' => [linksText('ftp://files.example.org/a'), "generic.links blocker: Block 3's rich-text link 'the clinic hours' goes to 'ftp://files.example.org/a', which is not an absolute https, mailto or tel address."],
+    'a per-recipient tag' => [linksText('https://example.org/survey?email=[Email]'), "generic.links blocker: Block 3's rich-text link 'the clinic hours' carries a per-recipient value (https://example.org/survey?email=[Email]). Link to the same address for every reader."],
+    'a merge placeholder' => [['type' => 'email_button', 'label' => 'Your survey', 'url' => 'https://example.org/s/%%merge:first_name%%'], "generic.links blocker: Block 3, the button 'Your survey', carries a per-recipient value (https://example.org/s/%%merge:first_name%%). Link to the same address for every reader."],
 ]);
 
 it('blocks a relative link when the site address is unknown', function (): void {
     expect(linksFindings([linksText('/news')], settings: new LinkSettings))
-        ->toBe(["generic.links blocker: Block 2's rich-text link 'the clinic hours' goes to '/news', which is not an absolute https, mailto or tel address."]);
+        ->toBe(["generic.links blocker: Block 3's rich-text link 'the clinic hours' goes to '/news', which is not an absolute https, mailto or tel address."]);
 });
 
 it('warns on a link that is not HTTPS, and clears on the HTTPS address', function (): void {
     expect(linksFindings([linksText('http://example.org/hours')]))
-        ->toBe(["generic.links warning: Block 2's rich-text link 'the clinic hours' goes to 'http://example.org/hours', which is not HTTPS. Use the https address."])
+        ->toBe(["generic.links warning: Block 3's rich-text link 'the clinic hours' goes to 'http://example.org/hours', which is not HTTPS. Use the https address."])
         ->and(linksFindings([linksText('https://example.org/hours')]))->toBe([]);
 });
 
@@ -198,9 +198,9 @@ it('warns on link and button text that does not say where it goes, naming the ru
     /** @var array<string, mixed> $block */
     expect(linksFindings([$block]))->toBe([$expected]);
 })->with([
-    'click here' => [linksText('https://example.org/', 'Click here!'), "generic.link_text warning: Block 2's rich-text link 'Click here!' does not say where it goes. Use text that names the page or action, such as \"Read the clinic hours\"."],
-    'read more' => [['type' => 'email_button', 'label' => 'Read more', 'url' => 'https://example.org/'], "generic.link_text warning: Block 2, the button 'Read more', does not say where it goes. Use text that names the page or action, such as \"Read the clinic hours\"."],
-    'no text' => [['type' => 'text', 'text' => '<p><a href="https://example.org/"></a></p>'], "generic.link_text warning: Block 2's rich-text link has no text. Use text that names the page or action, such as \"Read the clinic hours\"."],
+    'click here' => [linksText('https://example.org/', 'Click here!'), "generic.link_text warning: Block 3's rich-text link 'Click here!' does not say where it goes. Use text that names the page or action, such as \"Read the clinic hours\"."],
+    'read more' => [['type' => 'email_button', 'label' => 'Read more', 'url' => 'https://example.org/'], "generic.link_text warning: Block 3, the button 'Read more', does not say where it goes. Use text that names the page or action, such as \"Read the clinic hours\"."],
+    'no text' => [['type' => 'text', 'text' => '<p><a href="https://example.org/"></a></p>'], "generic.link_text warning: Block 3's rich-text link has no text. Use text that names the page or action, such as \"Read the clinic hours\"."],
 ]);
 
 it('blocks a rich-text link to an entry that is not published, naming the block, and clears once it is', function (): void {
@@ -236,7 +236,7 @@ it('blocks a rich-text link to an entry that is not published, naming the block,
     ]]);
 
     $result = app(CampaignPreflight::class)->checkSource(linksSource([linksText('/pages/clinic-hours')]), $campaign);
-    expect(linksOf($result))->toBe(["generic.links blocker: Block 3's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
+    expect(linksOf($result))->toBe(["generic.links blocker: Block 4's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
 
     $draft->published(true);
     expect(linksOf(app(CampaignPreflight::class)->checkSource(linksSource([linksText('/pages/clinic-hours')]), $campaign)))->toBe([]);
@@ -254,7 +254,7 @@ it('blocks a message with more than one unsubscribe link, and passes one with ex
 
 it('leaves an address that lost its scheme unresolved, and blocks it', function (string $href): void {
     expect(LinkPass::url($href, linksSettings()))->toBe($href)
-        ->and(linksFindings([linksText($href)]))->toBe(["generic.links blocker: Block 2's rich-text link 'the clinic hours' goes to '{$href}', which is not an absolute https, mailto or tel address."]);
+        ->and(linksFindings([linksText($href)]))->toBe(["generic.links blocker: Block 3's rich-text link 'the clinic hours' goes to '{$href}', which is not an absolute https, mailto or tel address."]);
 })->with(['www.example.org/clinics', 'example.org', 'clinic@example.org']);
 
 it('passes ordinary addresses the stricter checks must not catch', function (string $href): void {
@@ -313,7 +313,7 @@ it('checks the content a localized campaign inherits from its origin', function 
     $mock->shouldReceive('find')->with('aeb-origin')->andReturn($origin);
 
     expect(linksOf(app(CampaignPreflight::class)->checkSource(linksSource([linksText('/pages/clinic-hours')]), $localization)))
-        ->toBe(["generic.links blocker: Block 0's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
+        ->toBe(["generic.links blocker: Block 1's rich text links to the entry 'Clinic hours', which is draft. Publish it, or link elsewhere."]);
 });
 
 it('tags a link whose text holds a merge tag, and compiles the tag to its placeholder in both parts', function (): void {

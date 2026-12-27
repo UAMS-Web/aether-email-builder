@@ -15,6 +15,8 @@
     ],
     "dictionaries": ["project-words"],
     "overrides": [
+        // Credentials a recipient's name may carry, which the `first_name` merge tag passes over, names that cannot be reworded.
+        { "filename": "{src/Dispatch/Recipient.php,tests/Integration/MailerDispatcherTest.php}", "words": ["MBBS", "APRN", "LCSW", "LMSW", "MHSA", "FACP", "FACS", "FAAP", "FACC", "FACOG", "FAAFP", "FAAN", "FACHE"] },
         // A repository name, cited as the source of the decision the comment describes.
         { "filename": "rector.php", "words": ["uamswp"] },
         // The CSS inliner's vendor and namespace, `tijsverkoyen/css-to-inline-styles`, a name that cannot be reworded.

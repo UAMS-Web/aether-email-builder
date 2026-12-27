@@ -853,7 +853,8 @@ final readonly class CampaignSending
     /**
      * A campaign's scheduled send time, or null to send once approved.
      *
-     * Statamic stores a date field's value in UTC, so a stored text value is read as UTC.
+     * Statamic saves a date field's value in the application's timezone and writes no offset, so
+     * a stored text value is read in that timezone; one that names its own offset keeps it.
      *
      * @param  Entry  $campaign  The campaign.
      *
@@ -875,7 +876,7 @@ final readonly class CampaignSending
         }
 
         try {
-            return new DateTimeImmutable($value, new DateTimeZone('UTC'));
+            return new DateTimeImmutable($value, new DateTimeZone(config()->string('app.timezone')));
         } catch (Exception $exception) {
             throw new InvalidArgumentException('The send time is not a date.', previous: $exception);
         }

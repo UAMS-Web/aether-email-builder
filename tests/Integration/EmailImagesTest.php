@@ -193,7 +193,7 @@ it('refuses an animated GIF in a container with no public URL, naming the contai
     emailImagesContainer(['wave.gif' => emailImageGif(2)], public: false);
 
     expect(fn (): array => CampaignCompiler::blocks([emailImageBlock('wave.gif')], 'https://sender.example.org'))
-        ->toThrow(InvalidArgumentException::class, "Block 0, an image, uses 'wave.gif' in the asset container 'email', which has no public URL. Give the container a public URL, or name one that has.");
+        ->toThrow(InvalidArgumentException::class, "Block 1, an image, uses 'wave.gif' in the asset container 'email', which has no public URL. Give the container a public URL, or name one that has.");
 });
 
 it('writes an empty alternative text for a decorative image, and leaves it out of the text part', function (): void {
@@ -201,10 +201,10 @@ it('writes an empty alternative text for a decorative image, and leaves it out o
 
     $alt = new AltText()->check(new PreflightCampaign(new CampaignSource(emailImagesTemplate(), [[...$block, 'alt' => ''], [...$block, 'decorative' => false, 'alt' => '']], new BrandValues(siteName: 'Example Health'), 'Subject')));
 
-    expect(array_map(fn (Finding $finding): string => $finding->message, $alt))->toBe(['Block 1, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.'])
+    expect(array_map(fn (Finding $finding): string => $finding->message, $alt))->toBe(['Block 2, an image, has no alternative text. Describe what the image shows, or mark it decorative if it adds nothing a reader needs.'])
         ->and(emailImageRow($block))->toContain('alt="" width="536" border="0"')
         ->and(PlainText::body([$block]))->not->toContain('Ignored')
-        ->and(fn (): string => emailImageRow(['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => '']))->toThrow(InvalidArgumentException::class, 'Block 0, an image, has no alternative text.')
+        ->and(fn (): string => emailImageRow(['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => '']))->toThrow(InvalidArgumentException::class, 'Block 1, an image, has no alternative text.')
         ->and(emailImageRow(['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => '', 'decorative' => true]))->toContain('alt=""');
 });
 
@@ -237,9 +237,9 @@ it('warns about an image heavier than its limit, naming the asset and its size, 
     };
 
     expect($findings($image(1000, false)))->toBe([])
-        ->and($findings($image(1001, false)))->toBe(["warning: Block 0, an image, uses 'email::photo.jpg', which is 1,001 bytes, over the 1,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
+        ->and($findings($image(1001, false)))->toBe(["warning: Block 1, an image, uses 'email::photo.jpg', which is 1,001 bytes, over the 1,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and($findings($image(4000, true)))->toBe([])
-        ->and($findings($image(6000, true)))->toBe(["warning: Block 0, an animated image, uses 'email::photo.jpg', which is 6,000 bytes, over the 5,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
+        ->and($findings($image(6000, true)))->toBe(["warning: Block 1, an animated image, uses 'email::photo.jpg', which is 6,000 bytes, over the 5,000 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and($findings(['type' => 'email_image', 'url' => 'https://example.org/a.png', 'alt' => 'A']))->toBe([]);
 });
 
@@ -251,7 +251,7 @@ it('reads the image limits from the preflight config, and refuses one that is no
     $campaign = new PreflightCampaign(new CampaignSource(emailImagesTemplate(), [$heavy, [...$heavy, 'asset_animated' => true]], new BrandValues(siteName: 'Example Health'), 'Subject'));
 
     expect($weight)->toHaveCount(1)
-        ->and(array_map(fn (Finding $finding): string => $finding->message, $weight[0]->check($campaign)))->toBe(["Block 0, an image, uses 'email::a.png', which is 15 bytes, over the 10 byte limit. Use a smaller file, so the email loads quickly on a phone."])
+        ->and(array_map(fn (Finding $finding): string => $finding->message, $weight[0]->check($campaign)))->toBe(["Block 1, an image, uses 'email::a.png', which is 15 bytes, over the 10 byte limit. Use a smaller file, so the email loads quickly on a phone."])
         ->and(fn (): GenericRules => GenericRules::fromConfig(['image_max_bytes' => 0]))->toThrow(InvalidArgumentException::class, '`aether-email-builder.preflight.image_max_bytes` config is not a positive whole number');
 });
 

@@ -262,7 +262,7 @@ it('refuses a block the template does not allow, naming it', function (): void {
     $template = new EmailTemplate('memo', 'Memo', 'aether-email-builder::email.layouts.newsletter', ['email_text'], 'default');
 
     new EmailCompiler()->compile($template, [['type' => 'email_text', 'text' => 'Hi'], ['type' => 'email_spacer']], EmailPalette::fromConfig(null));
-})->throws(InvalidArgumentException::class, "Block 1 is the set 'email_spacer', which the email template 'memo' does not allow.");
+})->throws(InvalidArgumentException::class, "Block 2 is the set 'email_spacer', which the email template 'memo' does not allow.");
 
 it('refuses an address that is not an absolute web or mail address', function (array $block): void {
     expect(fn (): string => new EmailCompiler()->compile(newsletterTemplate(), [$block], EmailPalette::fromConfig(null))->html)
