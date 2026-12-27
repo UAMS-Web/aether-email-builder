@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Mail\PendingMail;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
@@ -374,6 +375,21 @@ it('reports a mailer failure plainly, logs it, and does not count it against the
         ->toThrow(RuntimeException::class, "The test could not be sent through the site's mailer. The error is in the site's log.")
         ->and(RateLimiter::attempts('aether-email-builder:test-send:aeb-sender'))->toBe(0);
     $log->shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => $message === 'A campaign test email could not be sent.' && $context['entry'] === $entry->id());
+});
+
+it('says how many tests went when the mailer fails partway, and counts that test', function (): void {
+    $log = Log::spy();
+    $sent = Mockery::mock(PendingMail::class, static function (MockInterface $mock): void {
+        $mock->shouldReceive('send')->once();
+    });
+    Mail::shouldReceive('to')->with('one@example.test')->once()->andReturn($sent);
+    Mail::shouldReceive('to')->with('two@example.test')->once()->andThrow(new TransportException('Connection lost to mail.internal.example'));
+    test()->actingAs(testSendUser('aeb-sender', ['access cp', 'view campaigns entries', SendTestEmail::PERMISSION]));
+
+    expect(fn (): string => (new SendTestEmail)->run(collect([testSendEntry()]), ['recipients' => 'one@example.test, two@example.test, three@example.test']))
+        ->toThrow(RuntimeException::class, "The test went to the first 1 of 3 addresses, and then the site's mailer failed on two@example.test. The addresses after it were not tried. The error is in the site's log.")
+        ->and(RateLimiter::attempts('aether-email-builder:test-send:aeb-sender'))->toBe(1);
+    $log->shouldHaveReceived('error')->once();
 });
 
 it("puts the banner after the body tag, or first, in HTML without the add-on's wrapper", function (string $html, string $expected): void {
