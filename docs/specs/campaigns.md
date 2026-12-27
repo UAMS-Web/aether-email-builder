@@ -34,7 +34,7 @@ Compiling refuses, with an `InvalidArgumentException` naming the problem:
 
 ## Content sets
 
-`email_news`, `email_people` and `email_events` list content from a `ContentSource`, registered by set handle on the `ContentSources` singleton. `CampaignCompiler::read()` asks the source for the sending site's items and writes them into the block, so everything after it, the link pass, both parts, preflight and the approval's fingerprint, sees one fixed list, and the frozen send holds it. `compileBlocks()` takes a block with its `items` already in it. Item addresses get the campaign's UTM values. Compiling refuses a content set with no usable source.
+`email_news`, `email_people` and `email_events` list content from a `ContentSource`, registered by set handle on the `ContentSources` singleton. `CampaignCompiler::read()` asks the source for the sending site's items and writes them into the block, so everything after it, the link pass, both parts, preflight and the approval's fingerprint, sees one fixed list, and the frozen send holds it. When a scheduled send is due, a source that implements `ChecksListedContent` is asked whether each frozen item is still public, and one that is not blocks the send. `compileBlocks()` takes a block with its `items` already in it. Item addresses get the campaign's UTM values. Compiling refuses a content set with no usable source.
 
 ## Header and footer
 

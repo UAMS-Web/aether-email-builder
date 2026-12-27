@@ -23,6 +23,7 @@ use Statamic\Sites\Site as SiteObject;
 use Throwable;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignSource;
+use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
@@ -87,6 +88,11 @@ final readonly class CampaignSending
     public const string SENDER_CHANGED = 'send.sender_as_approved';
 
     /**
+     * The rule identifier of a due send that lists something no longer public, or that cannot be checked.
+     */
+    public const string CONTENT_WITHDRAWN = 'send.content_public';
+
+    /**
      * The authority of the blockers a due send can have beside the rules'.
      */
     private const string APPROVAL = 'The approval: only what was approved, and can still be checked, is sent';
@@ -100,6 +106,7 @@ final readonly class CampaignSending
      * @param  Senders  $senders  The approved senders.
      * @param  SendStore  $store  Where approvals and sends are kept.
      * @param  PreflightRules  $rules  The rules, which name the host's fields an approval covers.
+     * @param  ContentSources  $content  The content sets' sources, asked again about what a due send lists.
      */
     public function __construct(
         private CampaignCompiler $compiler,
@@ -108,6 +115,7 @@ final readonly class CampaignSending
         private Senders $senders,
         private SendStore $store,
         private PreflightRules $rules,
+        private ContentSources $content,
     ) {}
 
     /**
@@ -224,6 +232,14 @@ final readonly class CampaignSending
             $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A list the campaign goes to was unpublished, deleted or given another Sendy list ID after the campaign was approved.'), self::APPROVAL);
         } elseif (! $this->listFieldsHold($campaign, $record->fields['lists'])) {
             $blockers[] = Finding::blocker(self::LISTS_CHANGED, __('A field the approval covers changed on a list the campaign goes to after the campaign was approved.'), self::APPROVAL);
+        }
+
+        // The email lists its content as it was approved, so ask whether each item is still public
+        $site = $campaign->site();
+        if ($frozen['blocks'] !== null && $site instanceof SiteObject) {
+            foreach ($this->content->withdrawn($frozen['blocks'], $site) as $reason) {
+                $blockers[] = Finding::blocker(self::CONTENT_WITHDRAWN, $reason, self::APPROVAL);
+            }
         }
 
         return [...$blockers, ...$this->preflight->check($campaign, $record->message, $frozen['blocks'])->blockers()];

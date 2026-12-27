@@ -346,6 +346,25 @@ final readonly class SendStore
     }
 
     /**
+     * Who scheduled a send, and its campaign's title, or null when there is no such send or it had no time set.
+     *
+     * @param  string  $id  The send's identifier.
+     * @return array{user: string, title: string}|null The user's identifier and the title.
+     *
+     * @throws RuntimeException When the stored send cannot be read.
+     */
+    public function scheduledBy(string $id): ?array
+    {
+        $data = $this->read($this->sendPath($id));
+
+        if ($data === null || ! is_string($data['send_at'] ?? null)) {
+            return null;
+        }
+
+        return ['user' => self::string($data, 'sent_by'), 'title' => self::string($data, 'title')];
+    }
+
+    /**
      * What became of a frozen send: its state and, once dispatched, the service's answer.
      *
      * @param  string  $id  The send's identifier.

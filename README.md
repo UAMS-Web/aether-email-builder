@@ -82,7 +82,7 @@ use UAMSWeb\Aether\EmailBuilder\Content\ContentSources;
 $this->app->make(ContentSources::class)->register('email_events', new LiveEventsSource);
 ```
 
-A source implements `UAMSWeb\Aether\EmailBuilder\Content\ContentSource`: whether it is usable, the fields an editor chooses with, and the items for a sending site.
+A source implements `UAMSWeb\Aether\EmailBuilder\Content\ContentSource`: whether it is usable, the fields an editor chooses with, and the items for a sending site. One that implements `ChecksListedContent` instead is also asked, when a scheduled send is due, whether each item is still public.
 
 ## Links
 

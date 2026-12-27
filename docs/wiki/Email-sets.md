@@ -12,6 +12,27 @@ A content set lists posts, people or events under a heading, each linked by its 
 
 The content is read when the campaign is compiled, so it is part of what is approved and frozen for the send. Where it comes from is the `content` config, or a source the host registers with `ContentSources::register()`; see [Reference](Reference.md). A set with no source is not offered to editors, which is so for events until the host registers one.
 
+Since v0.6.0 a scheduled send asks again, when it is due, whether what it lists is still public, and does not go out if an item is not. The default sources answer this. **A host's own source answers only if it is changed to**: until then it works as before, and its items are not checked when the send is due. Two changes do it:
+
+- Give each `ContentItem` an `id`, whatever the source can find the item by later, such as an entry ID.
+- Implement `ChecksListedContent` in place of `ContentSource`, which adds one method. It says whether that one item is still public, by the same rules `select()` applies, and not whether the set would list it today.
+
+```php
+final class SiteNewsSource implements ChecksListedContent
+{
+    // available(), fields() and select() as before, with `id: $entry->id()` on each ContentItem
+
+    public function mayStillList(string $id, Site $site): bool
+    {
+        $entry = Entry::find($id)?->in($site->handle());
+
+        return $entry !== null && $this->isPublic($entry);
+    }
+}
+```
+
+A source that throws, or that is no longer registered, stops the send too, since nothing can then say whether its items are public.
+
 The image set takes the address of a hosted image, its alternative text, and a **Decorative** toggle. A decorative image adds nothing a reader needs: its alternative text is written empty on purpose, so screen readers skip it, and the text part leaves it out. Any other image needs alternative text to save.
 
 To pick images from an asset container instead, name it as `email_blocks.image_container`. The set then offers an asset field on that container in place of its URL field, and the compiler sends each image at the width it is shown at:

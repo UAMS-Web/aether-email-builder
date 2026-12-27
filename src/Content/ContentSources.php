@@ -6,6 +6,7 @@ namespace UAMSWeb\Aether\EmailBuilder\Content;
 
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use RuntimeException;
 use Statamic\Sites\Site;
 use Throwable;
 
@@ -111,6 +112,7 @@ final class ContentSources
                 'url' => $item->url,
                 'summary' => $item->summary,
                 'meta' => $item->meta,
+                'id' => $item->id,
             ], $selection->items);
             $block['missing'] = $selection->missing;
             $blocks[$index] = $block;
@@ -120,10 +122,48 @@ final class ContentSources
     }
 
     /**
+     * Why blocks filled earlier may no longer be sent: each item that is no longer public, and each source that cannot say.
+     *
+     * Only the listed items are asked about, so something newer that a set would list now is no
+     * reason. An item is passed over when its source is not a {@see ChecksListedContent} or gave
+     * it no identifier, which is so for every item filled before v0.6.0.
+     *
+     * @param  list<array<string, mixed>>  $blocks  The blocks, as {@see fill()} returned them.
+     * @param  Site  $site  The sending site.
+     * @return list<string> The reasons, for the editor; empty when every item may still be listed.
+     */
+    public function withdrawn(array $blocks, Site $site): array
+    {
+        $reasons = [];
+        foreach ($blocks as $index => $block) {
+            $type = $block['type'] ?? null;
+            $items = is_string($type) && in_array($type, self::SETS, true) ? self::items($block) : [];
+            if (! is_string($type) || $items === []) {
+                continue;
+            }
+
+            // What cannot be checked is not sent, as with a rule that cannot run
+            try {
+                $source = $this->find($type) ?? throw new RuntimeException('It has no usable source.');
+                foreach ($items as $item) {
+                    if ($source instanceof ChecksListedContent && $item['id'] !== '' && ! $source->mayStillList($item['id'], $site)) {
+                        $reasons[] = "Block {$index} lists '{$item['title']}', which is no longer public.";
+                    }
+                }
+            } catch (Throwable $exception) {
+                Log::error("The content source of '{$type}' failed: {$exception->getMessage()}", ['set' => $type, 'site' => $site->handle(), 'exception' => $exception]);
+                $reasons[] = "What block {$index} lists could not be checked with the source of '{$type}'.";
+            }
+        }
+
+        return $reasons;
+    }
+
+    /**
      * A content block's items, as {@see fill()} wrote them.
      *
      * @param  array<string, mixed>  $block  The block.
-     * @return list<array{title: string, url: string, summary: string, meta: string}>
+     * @return list<array{title: string, url: string, summary: string, meta: string, id: string}>
      */
     public static function items(array $block): array
     {
@@ -135,6 +175,7 @@ final class ContentSources
                     'url' => is_string($item['url'] ?? null) ? $item['url'] : '',
                     'summary' => is_string($item['summary'] ?? null) ? $item['summary'] : '',
                     'meta' => is_string($item['meta'] ?? null) ? $item['meta'] : '',
+                    'id' => is_string($item['id'] ?? null) ? $item['id'] : '',
                 ];
             }
         }

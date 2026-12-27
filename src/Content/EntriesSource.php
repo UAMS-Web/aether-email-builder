@@ -26,7 +26,7 @@ use Statamic\Statamic;
  * newest also leave out what the collection keeps out of listings: a future or past date it
  * does not show publicly, and an entry that redirects elsewhere.
  */
-final readonly class EntriesSource implements ContentSource
+final readonly class EntriesSource implements ChecksListedContent
 {
     /**
      * The most items one set lists.
@@ -115,9 +115,7 @@ final readonly class EntriesSource implements ContentSource
         if ($picks !== []) {
             $items = [];
             foreach ($picks as $id) {
-                $entry = Entries::find($id);
-                $localized = $entry instanceof Entry && $entry->collectionHandle() === $this->collection ? $entry->in($handle) : null;
-                $item = $localized instanceof Entry && $localized->status() === 'published' ? $this->item($localized) : null;
+                $item = $this->picked($id, $handle);
                 if ($item instanceof ContentItem) {
                     $items[] = $item;
                 }
@@ -127,6 +125,25 @@ final readonly class EntriesSource implements ContentSource
         }
 
         return new ContentSelection($this->newest($values, $handle));
+    }
+
+    public function mayStillList(string $id, Site $site): bool
+    {
+        return $this->picked($id, is_string($handle = $site->handle()) ? $handle : '') instanceof ContentItem;
+    }
+
+    /**
+     * One entry of a site as an item, or null when it is not published there or has no address of its own.
+     *
+     * @param  string  $id  The entry's identifier, on any site.
+     * @param  string  $site  The site's handle.
+     */
+    private function picked(string $id, string $site): ?ContentItem
+    {
+        $entry = Entries::find($id);
+        $localized = $entry instanceof Entry && $entry->collectionHandle() === $this->collection ? $entry->in($site) : null;
+
+        return $localized instanceof Entry && $localized->status() === 'published' ? $this->item($localized) : null;
     }
 
     /**
@@ -223,7 +240,7 @@ final readonly class EntriesSource implements ContentSource
             $date = $date->copy()->setTimezone(Statamic::displayTimezone());
         }
 
-        return new ContentItem(trim($title), $url, $summary, $date instanceof DateTimeInterface ? $date->format('F j, Y') : '');
+        return new ContentItem(trim($title), $url, $summary, $date instanceof DateTimeInterface ? $date->format('F j, Y') : '', is_string($id = $entry->id()) ? $id : '');
     }
 
     /**
