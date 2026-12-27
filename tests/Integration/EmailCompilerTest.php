@@ -169,7 +169,7 @@ it('carries the color-scheme meta tags and the dark-mode style block in the head
     expect($head)->toContain('<meta name="color-scheme" content="light dark">')
         ->and($head)->toContain('<meta name="supported-color-schemes" content="light dark">')
         ->and($head)->toContain('@media (prefers-color-scheme: dark)')
-        ->and($head)->toContain('.aeb-text { color: #e4e4e7 !important; }')
+        ->and($head)->toContain('.aeb-text, .aeb-image, .aeb-logo { color: #e4e4e7 !important; }')
         ->and($head)->toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
         ->and($html)->toContain('<html lang="en" dir="ltr"');
 });
