@@ -174,6 +174,15 @@ it("renders the pages in the sending site's brand, with the parent entity's lock
     }
 });
 
+it('leaves the logo without alternative text when the site has none of its own, since the name stands under it', function (): void {
+    signupFakeSendy();
+    config(['aether-email-builder.brand.default' => ['logo_url' => 'https://cdn.example.org/clinic.png']]);
+
+    $this->get(signupLinks()->preferences('reader@example.org', 'default'))->assertOk()
+        ->assertSee('<img src="https://cdn.example.org/clinic.png" alt="">', false)
+        ->assertSee('<p class="aeb-site-name">Laravel</p>', false);
+});
+
 it('refuses a changed, expired or misused preference or unsubscribe link with a branded page', function (): void {
     signupFakeSendy();
     $preferences = signupLinks()->preferences('reader@example.org', 'default');

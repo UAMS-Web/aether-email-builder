@@ -96,6 +96,7 @@ final readonly class GenericRules implements RulePack
             new SubjectLine($this->subjectMaxLength),
             new Preheader($this->preheaderMaxLength),
             new ImageTextRatio($this->wordsPerImage),
+            new MessageSize,
             new ImageWeight($this->imageMaxBytes, $this->animatedImageMaxBytes),
             new SenderAuthentication(app(DnsResolver::class), app(Senders::class), self::dkimSelectors(config('aether-email-builder.sending.dkim_selectors'))),
             new ComplaintRate(self::complaintRateLimit(config('aether-email-builder.sending.complaint_rate_limit', 0.3))),

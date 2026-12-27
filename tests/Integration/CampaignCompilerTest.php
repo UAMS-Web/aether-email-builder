@@ -213,7 +213,7 @@ it('takes the header and footer from the site, whatever the campaign holds', fun
     $tried = app(CampaignCompiler::class)->compile($tried)->html->html;
 
     expect($tried)->toBe($plain)
-        ->and($plain)->toContain('<img class="aeb-logo" src="https://example.com/logo.png" alt="Laravel"')
+        ->and($plain)->toContain('<img class="aeb-logo" src="https://example.com/logo.png" alt=""')
         ->and($plain)->toContain('<p class="aeb-site-name"')
         ->and($plain)->toContain('>Example University</p>')
         ->and($plain)->toContain('Laravel<br>100 Main Street</p>')
@@ -227,6 +227,19 @@ it('shows a parent entity by its lockup when it has one', function (): void {
     expect($html)->toContain('<img class="aeb-logo" src="https://example.com/parent.png" alt="Example University"')
         ->and($html)->not->toContain('class="aeb-logo" src="" ');
 });
+
+it('leaves the logo without alternative text when that would only repeat the name under it', function (string $logoAlt, string $written): void {
+    $brand = new BrandValues(siteName: 'Smith & Example Health', logoUrl: 'https://example.com/logo.png', logoAlt: $logoAlt, postalAddress: ['100 Main Street']);
+    $html = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], $brand, 'News')->html->html;
+
+    expect($html)->toContain('src="https://example.com/logo.png" alt="'.$written.'"')
+        ->and($html)->toMatch('#<p class="aeb-site-name"[^>]*>Smith &amp; Example Health</p>#');
+})->with([
+    'no text' => ['', ''],
+    'the site name' => ['Smith & Example Health', ''],
+    'the site name with spaces around it' => [' Smith & Example Health ', ''],
+    'a text of its own' => ['A blue tree', 'A blue tree'],
+]);
 
 it('leaves the address out of a site that has none, keeping the sender and the unsubscribe link', function (): void {
     $campaign = app(CampaignCompiler::class)->compileBlocks(campaignTemplate(), [], new BrandValues('Example Health'), 'News');

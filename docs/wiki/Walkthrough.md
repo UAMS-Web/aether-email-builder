@@ -12,14 +12,13 @@ The collection needs no blueprint of its own: the add-on supplies one blueprint 
 
 ## 2. Give your site its brand values
 
-Publish the config (`php artisan vendor:publish --tag=aether-email-builder-config`) and fill in the `brand.default` entry: the logo address and its alternative text, the parent entity's name if there is one, and the postal address.
+Publish the config (`php artisan vendor:publish --tag=aether-email-builder-config`) and fill in the `brand.default` entry: the logo address, the parent entity's name if there is one, and the postal address.
 
 ```php
 // config/aether-email-builder.php
 'brand' => [
     'default' => [
         'logo_url' => 'https://example.com/email/logo.png',
-        'logo_alt' => 'Example Health logo',
         'parent_name' => 'Example University',
         'postal_address' => "100 Main Street\nSpringfield, AR 72000",
     ],

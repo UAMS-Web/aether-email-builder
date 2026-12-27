@@ -31,7 +31,7 @@ legend { font-weight: 700; margin-bottom: 8px; }
 <body>
 <div class="aeb-page">
 <header class="aeb-brand">
-@if ($brand->logoUrl)<img src="{{ $brand->logoUrl }}" alt="{{ $brand->logoAlt }}">@endif
+@if ($brand->logoUrl)<img src="{{ $brand->logoUrl }}" alt="{{ $brand->logoAltBesideName() }}">@endif
 <p class="aeb-site-name">{{ $brand->siteName }}</p>
 @if ($brand->parentName)<p class="aeb-parent">@if ($brand->parentLogoUrl)<img src="{{ $brand->parentLogoUrl }}" alt="{{ $brand->parentName }}">@else{{ $brand->parentName }}@endif</p>@endif
 </header>

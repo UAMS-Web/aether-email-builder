@@ -123,10 +123,12 @@ it('never compiles a campaign without its unsubscribe link, postal address, text
             'the text postal address' => str_contains($campaign->text, "Example & Co\n100 Main <Street>\nSpringfield"),
         ];
 
-        // Every image in the HTML part has alt text, the logo included
+        // Every image in the HTML part has alt text, but the logo, whose name stands under it as text
         foreach (propertyImages($html) as $index => $image) {
             $images++;
-            $checks["alt text on image {$index}"] = trim($image->getAttribute('alt')) !== '';
+            $checks["alt text on image {$index}"] = $image->getAttribute('class') === 'aeb-logo'
+                ? $image->hasAttribute('alt') && $image->getAttribute('alt') === '' && str_contains($html, 'Example &amp; Co</')
+                : trim($image->getAttribute('alt')) !== '';
         }
 
         // Every image block's alt text, and every link's address, is in the text part
