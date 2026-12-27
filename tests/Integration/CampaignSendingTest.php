@@ -1248,6 +1248,7 @@ it('checks a due localized send with the values it inherited when frozen, and co
     [$campaign] = scheduledSend(['purpose' => null]);
     $campaign->remove('purpose');
     $campaign->origin($origin);
+
     $collection = $campaign->collection();
     if (! $collection instanceof CollectionObject) {
         throw new RuntimeException('There is no collection.');
@@ -1263,6 +1264,7 @@ it('checks a due localized send with the values it inherited when frozen, and co
 
     $origin->set('purpose', 'other');
     $origin->set('added', 'later');
+
     $collection->cascade(['region' => 'north']);
 
     $seen = [];
