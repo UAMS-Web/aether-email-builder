@@ -105,10 +105,6 @@ function archiveSend(EntryObject $campaign): string
 {
     $sending = app(CampaignSending::class);
     $sending->approve($campaign, 'aeb-approver');
-    if ($campaign->get('send_at') === null) {
-        return $sending->send($campaign, 'aeb-sender');
-    }
-
     Queue::fake();
     config(['queue.default' => 'database']);
     $id = $sending->send($campaign, 'aeb-sender');
