@@ -273,6 +273,14 @@ it('takes a relative site’s address from the app’s URL, not from the request
     test()->get('http://localhost'.$path)->assertOk();
 });
 
+it('writes the site’s language on the page as a language tag', function (): void {
+    Site::setSites(['default' => ['name' => 'UAMS Health', 'url' => 'http://localhost/', 'locale' => 'en_US', 'lang' => 'en_US']]);
+    $campaign = archiveCampaign();
+    archiveSend($campaign);
+
+    test()->get('http://localhost/email-archive/'.archiveId($campaign))->assertOk()->assertSee('<html lang="en-US">', false);
+});
+
 it('writes no link where the site serves no web route', function (): void {
     config(['statamic.routes.enabled' => false]);
 

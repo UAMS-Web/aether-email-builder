@@ -109,7 +109,6 @@ final readonly class CampaignCompiler
 
         // Read each value as the editor holds it in live preview, else as a localization inherits it from its origin
         $text = fn (string $key): string => is_scalar($value = $entry->hasSupplement($key) ? $entry->getSupplement($key) : $entry->value($key)) ? trim((string) $value) : '';
-        $lang = $site->lang();
 
         // Resolve links against the site, and tag them with the campaign's UTM values or the configured defaults
         $defaults = LinkSettings::defaults(config('aether-email-builder.links'));
@@ -133,7 +132,7 @@ final readonly class CampaignCompiler
             $this->brands->resolve($site, $template),
             $text('subject') !== '' ? $text('subject') : $text('title'),
             $text('preheader'),
-            is_string($lang) ? $lang : 'en',
+            SiteLanguage::tag($site),
             $links,
             $webVersion,
         );
