@@ -346,22 +346,20 @@ final readonly class SendStore
     }
 
     /**
-     * Who scheduled a send, and its campaign's title, or null when there is no such send or it had no time set.
+     * Who made a send, its campaign's title and whether it had a time set, or null when there is no such send.
      *
      * @param  string  $id  The send's identifier.
-     * @return array{user: string, title: string}|null The user's identifier and the title.
+     * @return array{user: string, title: string, scheduled: bool}|null The user's identifier, the title and whether it had a time set.
      *
      * @throws RuntimeException When the stored send cannot be read.
      */
-    public function scheduledBy(string $id): ?array
+    public function madeBy(string $id): ?array
     {
         $data = $this->read($this->sendPath($id));
 
-        if ($data === null || ! is_string($data['send_at'] ?? null)) {
-            return null;
-        }
-
-        return ['user' => self::string($data, 'sent_by'), 'title' => self::string($data, 'title')];
+        return $data === null
+            ? null
+            : ['user' => self::string($data, 'sent_by'), 'title' => self::string($data, 'title'), 'scheduled' => is_string($data['send_at'] ?? null)];
     }
 
     /**

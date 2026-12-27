@@ -10,7 +10,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Support\Str;
 
 /**
- * Tells the person who scheduled a campaign that it was stopped when it was due, and why. Plain text only.
+ * Tells the person who sent or scheduled a campaign that it was stopped, and why. Plain text only.
  */
 final class StoppedSendMail extends Mailable
 {
@@ -19,10 +19,12 @@ final class StoppedSendMail extends Mailable
      *
      * @param  string  $campaignTitle  The campaign's title.
      * @param  list<string>  $reasons  Why it was stopped, one sentence or more each.
+     * @param  bool  $scheduled  Whether the send had a time set, rather than going at once.
      */
     public function __construct(
         public readonly string $campaignTitle,
         public readonly array $reasons,
+        public readonly bool $scheduled = true,
     ) {}
 
     /**
@@ -50,7 +52,9 @@ final class StoppedSendMail extends Mailable
     public function textPart(): string
     {
         return implode("\n\n", [
-            __('The campaign ":title" was due to go out, and it was stopped. It was sent to nobody.', ['title' => Str::squish($this->campaignTitle)]),
+            $this->scheduled
+                ? __('The campaign ":title" was due to go out, and it was stopped. It was sent to nobody.', ['title' => Str::squish($this->campaignTitle)])
+                : __('You sent the campaign ":title", and it was stopped before it went out. It was sent to nobody.', ['title' => Str::squish($this->campaignTitle)]),
             __('Why:'),
             implode("\n", array_map(static fn (string $reason): string => '- '.Str::squish($reason), $this->reasons)),
             __('It will not be tried again. Correct the campaign, have it approved again, then send it again.'),

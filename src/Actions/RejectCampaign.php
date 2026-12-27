@@ -71,8 +71,12 @@ final class RejectCampaign extends CampaignAction
     public function run($items, $values): string
     {
         $reason = $values['reason'] ?? null;
-        app(CampaignSending::class)->reject(self::campaign($items), self::userId(), is_string($reason) ? $reason : '');
+        $sends = app(CampaignSending::class)->reject(self::campaign($items), self::userId(), is_string($reason) ? $reason : '');
 
-        return __('Campaign rejected.');
+        return implode(' ', [
+            __('Campaign rejected.'),
+            ...($sends['canceled'] > 0 ? [trans_choice('Its scheduled send was canceled.|Its :count scheduled sends were canceled.', $sends['canceled'], ['count' => $sends['canceled']])] : []),
+            ...($sends['sending'] > 0 ? [__('A send whose time had come may still go out.')] : []),
+        ]);
     }
 }

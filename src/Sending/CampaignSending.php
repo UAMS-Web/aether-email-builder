@@ -93,6 +93,11 @@ final readonly class CampaignSending
     public const string CONTENT_WITHDRAWN = 'send.content_public';
 
     /**
+     * The rule identifier of a due send whose campaign was rejected after it was sent.
+     */
+    public const string REJECTED = 'send.not_rejected';
+
+    /**
      * The authority of the blockers a due send can have beside the rules'.
      */
     private const string APPROVAL = 'The approval: only what was approved, and can still be checked, is sent';
@@ -210,6 +215,12 @@ final readonly class CampaignSending
             return [Finding::blocker(self::CAMPAIGN_GONE, __('The campaign was deleted before its send was due, so it could not be checked.'), self::APPROVAL)];
         }
 
+        // A send uses its approval up, so a rejection on record was made after it
+        $blockers = [];
+        if ($this->store->approval($frozen['id'])?->status === ApprovalStatus::Rejected) {
+            $blockers[] = Finding::blocker(self::REJECTED, __('The campaign was rejected after it was sent.'), self::APPROVAL);
+        }
+
         // Put the campaign back as it was frozen, on a copy that is never saved
         $campaign = clone $entry;
         if ($frozen['values'] !== []) {
@@ -220,7 +231,6 @@ final readonly class CampaignSending
         }
 
         // The send goes from the frozen sender, and the rules look the sender up again
-        $blockers = [];
         $sender = $this->sender($campaign);
         $toAuthor = $campaign->value(self::REPLY_TO_AUTHOR_FIELD) === true;
         if (! $sender instanceof Sender || [$sender->name, $sender->email] !== [$record->sender->name, $record->sender->email] || (! $toAuthor && $sender->replyTo !== $record->sender->replyTo)) {
@@ -276,16 +286,19 @@ final readonly class CampaignSending
     }
 
     /**
-     * Reject a campaign, with a reason.
+     * Reject a campaign, with a reason, and cancel its scheduled sends that are still waiting.
+     *
+     * Whoever scheduled a send that is canceled is emailed the reason, since only the reviewer sees this.
      *
      * @param  Entry  $campaign  The campaign.
      * @param  string  $userId  The reviewer's identifier.
      * @param  string  $reason  Why.
+     * @return array{canceled: int, sending: int} How many waiting sends were canceled, and how many are being sent already.
      *
      * @throws InvalidArgumentException When the reason is blank.
-     * @throws SendRefused When the reviewer wrote or edited it.
+     * @throws SendRefused When the reviewer wrote or edited it, or it is being sent at this moment.
      */
-    public function reject(Entry $campaign, string $userId, string $reason): void
+    public function reject(Entry $campaign, string $userId, string $reason): array
     {
         $refusals = $this->contributorRefusals($campaign, $userId);
         if ($refusals !== []) {
@@ -297,7 +310,26 @@ final readonly class CampaignSending
             throw new InvalidArgumentException(__('Say why the campaign is rejected.'));
         }
 
-        $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Rejected, $userId, new DateTimeImmutable, $reason, $this->fingerprint($campaign)));
+        // Hold the campaign, so a send being made cannot write its own decision over this one
+        $lock = Cache::lock('aether-email-builder:campaign-send:'.self::id($campaign), 120);
+        if (! $lock->get()) {
+            throw new SendRefused(__('The campaign was not rejected.'), [__('A send of this campaign is in progress. Try again in a moment.')]);
+        }
+
+        try {
+            // Reject first: a send that comes due before it is canceled reads the rejection and stops
+            $this->store->decide(self::id($campaign), new Approval(ApprovalStatus::Rejected, $userId, new DateTimeImmutable, $reason, $this->fingerprint($campaign)));
+            $waiting = $this->waitingSends($campaign);
+            $canceled = array_filter($waiting, fn (string $sendId): bool => $this->cancelWaiting($campaign, $sendId, $userId));
+        } finally {
+            $lock->release();
+        }
+
+        foreach ($canceled as $sendId) {
+            app(StoppedSendNotice::class)->stopped($sendId, [__('It was rejected: :reason', ['reason' => $reason])]);
+        }
+
+        return ['canceled' => count($canceled), 'sending' => count($waiting) - count($canceled)];
     }
 
     /**
