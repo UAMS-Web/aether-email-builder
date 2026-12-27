@@ -345,3 +345,5 @@ The email content field also preloads each set's new values and defaults on a sa
 **Why.** A send made at once also runs in the queue, so the person at the screen reads only that it was queued. A reviewer who rejects a campaign means that it should not go out.
 
 **Rejected.** Refusing to reject a campaign while a send waits: the reviewer may lack the permission to cancel one. Holding the rejection until a send that has started ends: nothing can take that send back, so the message says that it may still go out.
+
+**Residual.** A campaign sent at once, then approved and sent again, keeps no list of the earlier send. If that one is still queued when the campaign is rejected, the check when it is due stops it. If it is being handed over at that moment, the reviewer is not told.
