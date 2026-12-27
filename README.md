@@ -4,7 +4,7 @@ A Statamic add-on (`uams-web/aether-email-builder`) for building email campaigns
 
 ## Status
 
-The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, mails it as a test to a few addresses, and, once someone other than its author approves it, sends it to Sendy lists. The rest of the sending rules are still to come. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
+The add-on registers its starting email sets, the field that offers them, and the email templates a campaign is built from. It compiles a campaign to its HTML and plain-text parts, checks it against the preflight rules, previews it, mails it as a test to a few addresses, and, once someone other than its author approves it, sends it to Sendy lists. The features are tracked in [the issues](https://github.com/UAMS-Web/aether-email-builder/issues), and this README describes each one once it exists.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ The add-on sits between three neighbors, and leaves each its own job:
 
 - [`uams-web/aether-page-builder`](https://github.com/UAMS-Web/aether-page-builder) supplies the block registry and Bard field machinery the email sets are built on. The email sets live in a registry of this add-on's own, so a page never offers an email block and a campaign never offers a page block.
 - **The host site** may replace the campaign collection the add-on ships with its own, and owns its brand values (through the `brand` config or its own `BrandResolver`), any policy-specific preflight rules, and its own templates and merge tags.
-- **The sending service** (Sendy, or the host's mailer) owns the subscriber lists, suppression, bounces and the send itself. The add-on stores no subscriber address, and reaches a service only through a dispatcher.
+- **The sending service** (Sendy, or the host's mailer) owns the subscriber lists, suppression, bounces and the send itself. The add-on keeps no subscriber list: the only addresses it stores are those pasted for a one-off campaign, until a send hands them to a dispatcher or someone removes them, and a hash of each address that opted out of one-off sends. It reaches a service only through a dispatcher.
 
 The wiki covers each part:
 
@@ -130,7 +130,7 @@ The message is marked as a test so it cannot be mistaken for a real send:
 - its HTML part has a banner at the top of the campaign, after the hidden preheader where there is one, so an inbox still shows the preheader;
 - its plain-text part is the campaign's own.
 
-The unsubscribe placeholder, which the sending service fills for a real send, is filled with a sample address in a reserved domain (`https://unsubscribe.example.invalid/test`). The add-on has no merge tags yet.
+The unsubscribe placeholder, which the sending service fills for a real send, is filled with a sample address in a reserved domain (`https://unsubscribe.example.invalid/test`). Each merge tag shows its sample value.
 
 A test writes nothing: the campaign is not saved and no send is recorded. A campaign with preflight blockers can still be tested; one that does not compile is refused with the reason. When the mailer fails, the editor is told so plainly and the mailer's own error goes to the site's log.
 

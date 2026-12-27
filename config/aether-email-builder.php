@@ -241,7 +241,9 @@ return [
         'complaint_rate_limit' => 0.3,
 
         // The filesystem disk that keeps each campaign's approval and each frozen send: the
-        // compiled message, the list IDs and the sender, never a recipient address.
+        // compiled message, the list IDs and the sender. A list send holds no recipient address. A
+        // one-off's pasted addresses are kept here until a send hands them to a dispatcher or someone
+        // removes them; its send record then holds only their count and hash. The hash of each address that opted out of one-off sends is kept here too.
         'disk' => env('AETHER_EMAIL_BUILDER_SENDING_DISK', 'local'),
 
     ],
