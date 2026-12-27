@@ -216,6 +216,8 @@ it('keeps every address field out of the registry and the campaign, so no subscr
     });
 
     expect(listFieldTypes(listBlueprint()))->not->toContain('email')
-        ->and(array_keys(listFieldTypes(listBlueprint())))->not->toContain('email', 'subscribers', 'members')
+        ->and(array_keys(listFieldTypes(listBlueprint())))->not->toContain('email')
+        ->and(array_keys(listFieldTypes(listBlueprint())))->not->toContain('subscribers')
+        ->and(array_keys(listFieldTypes(listBlueprint())))->not->toContain('members')
         ->and($types)->not->toContain('email');
 });

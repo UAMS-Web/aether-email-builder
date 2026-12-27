@@ -21,7 +21,7 @@ it('keeps every pair of the default palette at 4.5:1 or more in both modes', fun
     $palette = EmailPalette::fromConfig(null);
     $colors = $mode === 'light' ? $palette->light : $palette->dark;
 
-    foreach (EmailPalette::PAIRS as $foreground => $background) {
+    foreach (['text' => 'surface', 'heading' => 'surface', 'link' => 'surface', 'button_text' => 'button'] as $foreground => $background) {
         expect(EmailPalette::contrast($colors[$foreground], $colors[$background]))->toBeGreaterThanOrEqual(4.5);
     }
 })->with(['light', 'dark']);
@@ -34,9 +34,15 @@ it('lays a site override over the default palette', function (): void {
         ->and($palette->light['text'])->toBe(EmailPalette::DEFAULT['light']['text']);
 });
 
-it('refuses a pair that loses contrast, naming the mode and the pair', function (): void {
-    EmailPalette::fromConfig(['dark' => ['text' => '#333333']]);
-})->throws(InvalidArgumentException::class, "The email palette's dark 'text' on 'surface' has a contrast of 1.40:1, below 4.5:1.");
+it('refuses a pair that loses contrast, naming the mode and the pair', function (string $mode, string $token, string $color, string $pair): void {
+    expect(fn (): EmailPalette => EmailPalette::fromConfig([$mode => [$token => $color]]))
+        ->toThrow(InvalidArgumentException::class, "The email palette's {$mode} {$pair}:1, below 4.5:1.");
+})->with([
+    'dark text' => ['dark', 'text', '#333333', "'text' on 'surface' has a contrast of 1.40"],
+    'a heading as white as the surface' => ['light', 'heading', '#ffffff', "'heading' on 'surface' has a contrast of 1.00"],
+    'a link as white as the surface' => ['light', 'link', '#ffffff', "'link' on 'surface' has a contrast of 1.00"],
+    'a button label in the button color' => ['light', 'button_text', '#1d4ed8', "'button_text' on 'button' has a contrast of 1.00"],
+]);
 
 it('refuses a malformed palette', function (mixed $config, string $message): void {
     expect(fn (): EmailPalette => EmailPalette::fromConfig($config))->toThrow(InvalidArgumentException::class, $message);

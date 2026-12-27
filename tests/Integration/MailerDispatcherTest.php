@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\PendingMail;
 use Illuminate\Mail\SentMessage;
 use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
@@ -314,10 +316,16 @@ it('refuses a message that uses a merge tag no longer registered, sending to nob
 });
 
 it('skips and counts a recipient the mail server refuses by name, without the address in what it keeps', function (): void {
+    $logged = [];
+    Log::listen(function (MessageLogged $line) use (&$logged): void {
+        $logged[] = $line->message;
+    });
     $mailer = new FailingMailer([2 => new UnexpectedResponseException('Expected response code "250/251/252" but got code "550", with message "550 5.1.1 <lee@example.org>: Recipient address rejected".', 550)]);
     $result = mailerDispatcher($mailer)->dispatch(oneOffRecord([new Recipient('pat@example.org'), new Recipient('lee@example.org'), new Recipient('sam@example.org')]));
 
-    expect([$result->state, $result->recipients, $result->rejected, $mailer->attempts])->toBe([DispatchState::Sent, 2, 1, 3]);
+    expect([$result->state, $result->recipients, $result->rejected, $mailer->attempts])->toBe([DispatchState::Sent, 2, 1, 3])
+        ->and($result->reference)->toBe('mailer:send-9')
+        ->and($logged)->toBe([]);
 });
 
 it('refuses a send whose every recipient the mail server refused', function (): void {
