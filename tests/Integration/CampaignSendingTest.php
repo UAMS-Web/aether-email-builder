@@ -6,11 +6,13 @@ use Illuminate\Contracts\Bus\Dispatcher as Bus;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
 use Statamic\Auth\File\User as UserObject;
 use Statamic\Auth\PermissionCache;
+use Statamic\Contracts\Entries\EntryRepository;
 use Statamic\Entries\Entry as EntryObject;
 use Statamic\Events\EntrySaved;
 use Statamic\Facades\Blink;
@@ -21,9 +23,11 @@ use Statamic\Facades\Site;
 use Statamic\Facades\User;
 use Statamic\Fields\Fields;
 use UAMSWeb\Aether\EmailBuilder\Actions\ApproveCampaign;
+use UAMSWeb\Aether\EmailBuilder\Actions\CancelScheduledSend;
 use UAMSWeb\Aether\EmailBuilder\Actions\RejectCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SendCampaign;
 use UAMSWeb\Aether\EmailBuilder\Actions\SetCampaignRecipients;
+use UAMSWeb\Aether\EmailBuilder\Compiler\CampaignCompiler;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchResult;
@@ -33,6 +37,11 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
+use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
+use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightCampaign;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRule;
+use UAMSWeb\Aether\EmailBuilder\Preflight\PreflightRules;
 use UAMSWeb\Aether\EmailBuilder\Sending\ApprovalStatus;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
@@ -357,6 +366,7 @@ it('refuses a list that belongs to another site than the campaign', function ():
 
 it('freezes the approved message on send, so a later edit does not change what goes out', function (): void {
     Queue::fake();
+    config(['queue.default' => 'database']);
     $campaign = sendingCampaign(['send_at' => '2099-01-01 09:05']);
     sending()->approve($campaign, 'aeb-approver');
 
@@ -394,7 +404,7 @@ it('dispatches a frozen send once and records the service’s answer', function 
     sending()->approve($campaign, 'aeb-approver');
 
     $id = sending()->send($campaign, 'aeb-sender');
-    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
 
     expect(array_map(fn (SendRecord $record): string => $record->id, $dispatcher->dispatched()))->toBe([$id])
         ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent', 'service' => 'Log', 'reference' => "log:{$id}", 'rejected' => 0]);
@@ -424,8 +434,8 @@ it('records a refusal or an uncertain answer, and never dispatches a send that a
         }
     };
 
-    new DispatchCampaignSend($id)->handle(app(SendStore::class), $failing);
-    new DispatchCampaignSend($id)->handle(app(SendStore::class), $failing);
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $failing, sending());
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $failing, sending());
 
     expect($failing->calls)->toBe(1)
         ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => $state, 'service' => 'test']);
@@ -449,7 +459,7 @@ it('leaves a send marked as possibly sent when its run dies before the answer', 
         }
     };
 
-    expect(fn () => new DispatchCampaignSend($id)->handle(app(SendStore::class), $dying))->toThrow(LogicException::class)
+    expect(fn () => new DispatchCampaignSend($id)->handle(app(SendStore::class), $dying, sending()))->toThrow(LogicException::class)
         ->and(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe('dispatching');
 });
 
@@ -512,7 +522,7 @@ it('voids the approval of a one-off campaign when its pasted addresses change', 
         ->and(sendRefusal(fn (): string => sending()->send($campaign, 'aeb-sender'))->reasons)->toBe(['The campaign changed after it was approved, so it needs approving again.']);
 });
 
-it('freezes a one-off send with its recipients and site, and holds a scheduled one in the queue until its time', function (string $audience, ?string $sendAt, ?string $delay): void {
+it('freezes a one-off send with its recipients and site, and holds any scheduled send in the queue until its time', function (string $audience, ?string $sendAt, ?string $delay): void {
     Queue::fake();
     config(['queue.default' => 'database']);
     $campaign = sendingCampaign($audience === 'addresses' ? ['audience' => 'addresses', 'lists' => [], 'send_at' => $sendAt] : ['send_at' => $sendAt]);
@@ -529,14 +539,24 @@ it('freezes a one-off send with its recipients and site, and holds a scheduled o
 })->with([
     'one-off now' => ['addresses', null, null],
     'one-off scheduled' => ['addresses', '2099-01-01T09:07:00+00:00', '2099-01-01T09:07:00+00:00'],
-    'list send scheduled, which Sendy holds' => ['lists', '2099-01-01T09:05:00+00:00', null],
+    'list send now' => ['lists', null, null],
+    'list send scheduled' => ['lists', '2099-01-01T09:05:00+00:00', '2099-01-01T09:05:00+00:00'],
 ]);
 
-it('refuses a scheduled one-off on a queue that cannot hold it until its time', function (string $connection, string $sendAt, bool $refused): void {
-    config(['queue.default' => $connection, 'queue.connections.aeb-sqs' => ['driver' => 'sqs']]);
-    $campaign = sendingCampaign(['audience' => 'addresses', 'lists' => [], 'send_at' => new DateTimeImmutable($sendAt)->format(DATE_ATOM)]);
+it('refuses a scheduled send on a queue that cannot hold it until its time', function (string $connection, string $sendAt, bool $refused, string $audience): void {
+    config([
+        'queue.default' => $connection,
+        'queue.connections.aeb-sqs' => ['driver' => 'sqs'],
+        'queue.connections.aeb-deferred' => ['driver' => 'deferred'],
+        'queue.connections.aeb-background' => ['driver' => 'background'],
+        'queue.connections.aeb-null' => ['driver' => 'null'],
+        'queue.connections.aeb-failover' => ['driver' => 'failover', 'connections' => ['database', 'aeb-deferred']],
+        'queue.connections.aeb-failover-held' => ['driver' => 'failover', 'connections' => ['database', 'redis']],
+        'queue.connections.aeb-failover-empty' => ['driver' => 'failover', 'connections' => []],
+    ]);
+    $campaign = sendingCampaign([...($audience === 'addresses' ? ['audience' => 'addresses', 'lists' => []] : []), 'send_at' => new DateTimeImmutable($sendAt)->format(DATE_ATOM)]);
     sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
-    $reason = "This site's queue cannot hold a send until its time, so a campaign sent to pasted addresses would go at once; clear the send time, or ask for a queue that can.";
+    $reason = "This site's queue cannot hold a send until its time, so it would go at once; clear the send time, or ask for a queue that can.";
 
     expect(in_array($reason, sending()->sendRefusals($campaign), true))->toBe($refused);
 })->with([
@@ -544,7 +564,14 @@ it('refuses a scheduled one-off on a queue that cannot hold it until its time', 
     'sqs, past 15 minutes' => ['aeb-sqs', '+20 minutes', true],
     'sqs, within 15 minutes' => ['aeb-sqs', '+10 minutes', false],
     'database, scheduled' => ['database', '+1 day', false],
-]);
+    'deferred' => ['aeb-deferred', '+1 day', true],
+    'background' => ['aeb-background', '+1 day', true],
+    'null' => ['aeb-null', '+1 day', true],
+    'unknown' => ['aeb-missing', '+1 day', true],
+    'failover to one that cannot' => ['aeb-failover', '+1 day', true],
+    'failover to two that can' => ['aeb-failover-held', '+1 day', false],
+    'failover to none' => ['aeb-failover-empty', '+1 day', true],
+])->with(['addresses', 'lists']);
 
 it('keeps a paste made after the send was frozen, and the paste of a send the queue refused', function (): void {
     Queue::fake();
@@ -788,7 +815,7 @@ it('leaves a send that already has an answer alone when its job fails afterward'
     $campaign = sendingCampaign();
     sending()->approve($campaign, 'aeb-approver');
     $id = sending()->send($campaign, 'aeb-sender');
-    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
 
     new DispatchCampaignSend($id)->failed(new RuntimeException('Late.'));
 
@@ -805,7 +832,7 @@ it('runs a send’s job once, and not while another run holds the send', functio
     expect($held->get())->toBeTrue();
 
     try {
-        new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher);
+        new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
     } finally {
         $held->release();
     }
@@ -813,4 +840,321 @@ it('runs a send’s job once, and not while another run holds the send', functio
     expect($dispatcher->dispatched())->toBe([])
         ->and(app(SendStore::class)->outcome($id))->toBe(['state' => 'frozen'])
         ->and(array_map(fn (ReflectionAttribute $attribute): array => $attribute->getArguments(), new ReflectionClass(DispatchCampaignSend::class)->getAttributes(Tries::class)))->toBe([[1]]);
+});
+
+/**
+ * A dispatcher that keeps what it is handed and says it sent it.
+ */
+function recordingDispatcher(): LogDispatcher
+{
+    return new LogDispatcher(new NullLogger);
+}
+
+/**
+ * A scheduled campaign, approved and sent, whose job waits on a queue that holds it.
+ *
+ * @param  array<string, mixed>  $data  Data to set over the ready campaign's.
+ * @return array{EntryObject, string} The campaign and its send's identifier.
+ */
+function scheduledSend(array $data = []): array
+{
+    Queue::fake();
+    config(['queue.default' => 'database']);
+    $campaign = sendingCampaign(['send_at' => now()->addDay()->startOfMinute()->toAtomString(), ...$data]);
+    if (($data['audience'] ?? null) === 'addresses') {
+        sending()->setRecipients($campaign, 'pat@example.org', 'aeb-author');
+    }
+
+    sending()->approve($campaign, 'aeb-approver');
+
+    return [$campaign, sending()->send($campaign, 'aeb-sender')];
+}
+
+/**
+ * Block a campaign whose list has the given value in its `provenance` field, or whose own `purpose` is it.
+ *
+ * @param  string  $value  The blocked value.
+ */
+function blockHostValue(string $value): void
+{
+    app(PreflightRules::class)->add(new readonly class($value) implements PreflightRule
+    {
+        public function __construct(private string $value) {}
+
+        public function check(PreflightCampaign $campaign): array
+        {
+            $values = [$campaign->entry?->value('purpose'), ...array_map(static fn (CampaignList $list): mixed => $list->value('provenance'), $campaign->lists())];
+
+            return in_array($this->value, $values, true) ? [Finding::blocker('host.value', "The value {$this->value} is blocked.", 'The host policy')] : [];
+        }
+    });
+}
+
+it('voids an approval when a field the host names changes, on the campaign or one of its lists, and not when another does', function (string $on, string $field, bool $voided): void {
+    app(PreflightRules::class)->covers(campaign: ['purpose'])->covers(lists: ['provenance']);
+    $campaign = sendingCampaign(['purpose' => 'news', 'note' => 'a']);
+    $list = Entry::find('aeb-list-news');
+    if (! $list instanceof EntryObject) {
+        throw new RuntimeException('There is no list.');
+    }
+
+    $list->set('provenance', 'staff');
+    $list->set('note', 'a');
+
+    sending()->approve($campaign, 'aeb-approver');
+    $before = sending()->status($campaign);
+
+    ($on === 'campaign' ? $campaign : $list)->set($field, 'other');
+
+    expect([$before, sending()->status($campaign)])->toBe([ApprovalStatus::Approved, $voided ? ApprovalStatus::Pending : ApprovalStatus::Approved]);
+})->with([
+    'a named campaign field' => ['campaign', 'purpose', true],
+    'a campaign field not named' => ['campaign', 'note', false],
+    'a named list field' => ['list', 'provenance', true],
+    'a list field not named' => ['list', 'note', false],
+]);
+
+it('covers exactly what it did before on a host that names no field', function (): void {
+    $campaign = sendingCampaign(['purpose' => 'news']);
+    $before = sending()->fingerprint($campaign);
+    $campaign->set('purpose', 'other');
+    $message = app(CampaignCompiler::class)->compile($campaign);
+
+    // The fingerprint v0.4.0 made, so an approval given before an upgrade still stands
+    $site = Site::default();
+    $expected = hash('sha256', json_encode([
+        'Spring',
+        [$message->subject, $message->preheader, $message->html->html, $message->text],
+        ['sendy-news'],
+        ['UAMS News', 'news@example.org', 'news@example.org'],
+        null,
+        'aggregate',
+        ['site_name' => $site instanceof Statamic\Sites\Site ? $site->name() : null],
+        Recipient::hash([]),
+    ], JSON_THROW_ON_ERROR));
+
+    expect([$before, sending()->fingerprint($campaign)])->toBe([$expected, $expected]);
+});
+
+it('keeps the named fields’ values on the frozen record as they were at the send', function (): void {
+    Queue::fake();
+    app(PreflightRules::class)->covers(campaign: ['purpose', 'unset'], lists: ['provenance']);
+    $campaign = sendingCampaign(['purpose' => 'news']);
+    $list = Entry::find('aeb-list-news');
+    if ($list instanceof EntryObject) {
+        $list->set('provenance', 'staff');
+    }
+
+    sending()->approve($campaign, 'aeb-approver');
+    $id = sending()->send($campaign, 'aeb-sender');
+    $campaign->set('purpose', 'other');
+    if ($list instanceof EntryObject) {
+        $list->set('provenance', 'other');
+    }
+
+    $fields = ['campaign' => ['purpose' => 'news', 'unset' => null], 'lists' => ['aeb-list-news' => ['provenance' => 'staff']]];
+    expect(frozenSend($id)->fields)->toBe($fields)
+        ->and(frozenSend($id)->withRecipients([])->fields)->toBe($fields);
+});
+
+it('refuses a blank handle among the fields an approval covers, and counts a repeated one once', function (): void {
+    $rules = app(PreflightRules::class);
+    $rules->covers(['purpose', 'purpose'], ['provenance'])->covers(['purpose'], ['provenance', 'basis']);
+
+    expect([$rules->campaignFields(), $rules->listFields()])->toBe([['purpose'], ['provenance', 'basis']])
+        ->and(fn () => $rules->covers(campaign: [' ']))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $rules->covers(lists: ['']))->toThrow(InvalidArgumentException::class);
+});
+
+it('does not dispatch a scheduled send that a rule blocks when it is due, and records the rule and authority', function (bool $oneOff): void {
+    blockHostValue('patients');
+    [$campaign, $id] = scheduledSend($oneOff ? ['audience' => 'addresses', 'lists' => []] : []);
+    $list = Entry::find('aeb-list-news');
+    if ($list instanceof EntryObject) {
+        $list->set('provenance', 'patients');
+    }
+
+    if ($oneOff) {
+        config(['aether-email-builder.brand.default.postal_address' => null]);
+    }
+
+    test()->travel(2)->days();
+    $dispatcher = recordingDispatcher();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    $outcome = app(SendStore::class)->outcome($id) ?? [];
+    $blockers = is_array($outcome['blockers'] ?? null) ? $outcome['blockers'] : [];
+    expect($dispatcher->dispatched())->toBe([])
+        ->and($outcome['state'] ?? null)->toBe('blocked')
+        ->and($blockers[0] ?? null)->toHaveKeys(['rule', 'message', 'authority'])
+        ->and(array_column($blockers, 'rule'))->toBe([$oneOff ? 'generic.postal_address' : 'host.value'])
+        ->and(count(sending()->recipients($campaign)))->toBe($oneOff ? 1 : 0)
+        ->and(app(SendStore::class)->record($id) instanceof SendRecord)->toBe(! $oneOff);
+})->with(['list send' => false, 'one-off' => true]);
+
+it('sends a scheduled send that still passes when it is due, telling the service to send now', function (): void {
+    [, $id] = scheduledSend();
+    $dispatcher = recordingDispatcher();
+    test()->travel(2)->days();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    expect(array_map(static fn (SendRecord $record): array => [$record->id, $record->sendAt], $dispatcher->dispatched()))->toBe([[$id, null]])
+        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'sent']);
+});
+
+it('leaves the time on a send whose job runs before it, for the service to hold', function (): void {
+    [, $id] = scheduledSend();
+    $dispatcher = recordingDispatcher();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    expect($dispatcher->dispatched()[0]->sendAt?->getTimestamp())->toBe(now()->addDay()->startOfMinute()->getTimestamp());
+});
+
+it('checks a due send as it was frozen, whatever was edited on the campaign since', function (string $approved, string $edited, string $blocked, string $state): void {
+    [$campaign, $id] = scheduledSend(['purpose' => $approved]);
+    blockHostValue($blocked);
+    $campaign->set('purpose', $edited);
+    $campaign->set('subject', '');
+    $campaign->set('email_builder', 'not a list of blocks');
+    $campaign->blueprint('gone');
+    test()->travel(2)->days();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), recordingDispatcher(), sending());
+
+    expect(app(SendStore::class)->outcome($id)['state'] ?? null)->toBe($state)
+        ->and($campaign->value('purpose'))->toBe($edited);
+})->with([
+    'an edit cannot clear a blocker' => ['fundraising', 'news', 'fundraising', 'blocked'],
+    'an edit cannot add one' => ['news', 'fundraising', 'fundraising', 'sent'],
+]);
+
+it('does not dispatch a due send whose campaign or list is gone, or whose list has another Sendy ID', function (Closure $change, string $rule): void {
+    [, $id] = scheduledSend();
+    $change();
+    test()->travel(2)->days();
+    $dispatcher = recordingDispatcher();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    $outcome = app(SendStore::class)->outcome($id) ?? [];
+    expect($dispatcher->dispatched())->toBe([])
+        ->and(array_column(is_array($outcome['blockers'] ?? null) ? $outcome['blockers'] : [], 'rule'))->toBe([$rule]);
+})->with([
+    'the campaign is deleted' => [fn () => Entry::swap(Mockery::mock(EntryRepository::class)->shouldReceive('find')->andReturnNull()->getMock()), CampaignSending::CAMPAIGN_GONE],
+    'the list is unpublished' => [function (): void {
+        $list = Entry::find('aeb-list-news');
+        if ($list instanceof EntryObject) {
+            $list->published(false);
+        }
+    }, CampaignSending::LISTS_CHANGED],
+    'the list has another Sendy ID' => [function (): void {
+        $list = Entry::find('aeb-list-news');
+        if ($list instanceof EntryObject) {
+            $list->set('sendy_list_id', 'sendy-other');
+        }
+    }, CampaignSending::LISTS_CHANGED],
+]);
+
+it('checks a send frozen before its campaign’s values were kept against the campaign as it is', function (): void {
+    $disk = sendingDisk();
+    app()->instance(SendStore::class, new SendStore($disk));
+    [$campaign, $id] = scheduledSend(['purpose' => 'news']);
+    $path = "aether-email-builder/sends/{$id}.json";
+    $stored = json_decode((string) $disk->get($path), true);
+    $stored = is_array($stored) ? $stored : [];
+    unset($stored['values'], $stored['template'], $stored['fields']);
+    $disk->put($path, json_encode($stored, JSON_THROW_ON_ERROR));
+    blockHostValue('fundraising');
+    $campaign->set('purpose', 'fundraising');
+
+    expect(frozenSend($id)->fields)->toBe(['campaign' => [], 'lists' => []])
+        ->and(array_map(static fn (Finding $finding): string => $finding->rule, sending()->dueBlockers($id, frozenSend($id))))->toBe(['host.value']);
+});
+
+it('cancels a scheduled send before its time, and gives its approval back', function (bool $oneOff): void {
+    [$campaign, $id] = scheduledSend($oneOff ? ['audience' => 'addresses', 'lists' => []] : []);
+    expect(sending()->waitingSends($campaign))->toBe([$id])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Sent);
+
+    sending()->cancel($campaign, 'aeb-sender');
+    test()->travel(2)->days();
+    $dispatcher = recordingDispatcher();
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), $dispatcher, sending());
+
+    expect($dispatcher->dispatched())->toBe([])
+        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'canceled', 'by' => 'aeb-sender'])
+        ->and(sending()->status($campaign))->toBe(ApprovalStatus::Approved)
+        ->and(app(SendStore::class)->approval(campaignKey($campaign))?->userId)->toBe('aeb-approver')
+        ->and(sending()->waitingSends($campaign))->toBe([])
+        ->and(count(sending()->recipients($campaign)))->toBe($oneOff ? 1 : 0)
+        ->and(app(SendStore::class)->record($id) instanceof SendRecord)->toBe(! $oneOff)
+        ->and(sendRefusal(fn () => sending()->cancel($campaign, 'aeb-sender'))->reasons)->toBe(['The campaign has no scheduled send waiting.']);
+})->with(['list send' => false, 'one-off' => true]);
+
+it('cancels every send of a campaign that is waiting, and lists no send that goes at once', function (): void {
+    [$campaign, $first] = scheduledSend();
+    sending()->approve($campaign, 'aeb-approver');
+    $second = sending()->send($campaign, 'aeb-sender');
+    $now = sendingCampaign();
+    sending()->approve($now, 'aeb-approver');
+    sending()->send($now, 'aeb-sender');
+
+    $waiting = sending()->waitingSends($campaign);
+
+    sending()->cancel($campaign, 'aeb-sender');
+
+    expect($waiting)->toBe([$first, $second])
+        ->and(sending()->waitingSends($now))->toBe([])
+        ->and([app(SendStore::class)->outcome($first)['state'] ?? null, app(SendStore::class)->outcome($second)['state'] ?? null])->toBe(['canceled', 'canceled']);
+});
+
+it('leaves a later decision on the campaign alone when it cancels', function (): void {
+    [$campaign] = scheduledSend();
+    sending()->reject($campaign, 'aeb-approver', 'Wrong date.');
+
+    sending()->cancel($campaign, 'aeb-sender');
+
+    expect(sending()->status($campaign))->toBe(ApprovalStatus::Rejected);
+});
+
+it('refuses to cancel a send that is being dispatched, or while its campaign is being sent, and frees what it held', function (): void {
+    [$campaign, $id] = scheduledSend();
+    $reasons = [];
+    foreach ([DispatchCampaignSend::lockName($id), 'aether-email-builder:campaign-send:'.campaignKey($campaign)] as $name) {
+        $held = Cache::lock($name, 600);
+        $held->get();
+        $reasons[] = sendRefusal(fn () => sending()->cancel($campaign, 'aeb-sender'))->reasons;
+        $held->release();
+    }
+
+    expect($reasons)->toBe([['Its time has come, and it is being sent.'], ['Another send of this campaign is in progress.']])
+        ->and(app(SendStore::class)->outcome($id))->toBe(['state' => 'frozen']);
+
+    sending()->cancel($campaign, 'aeb-sender');
+    expect(Cache::lock(DispatchCampaignSend::lockName($id), 5)->get())->toBeTrue();
+});
+
+it('offers canceling only on a campaign with a send waiting, to a user with the send permission', function (): void {
+    [$campaign, $id] = scheduledSend();
+    $action = new CancelScheduledSend;
+    Gate::before(static fn (mixed $user, string $ability): ?bool => $ability === 'view' ? true : null);
+    test()->actingAs(sendingUser('aeb-sender', [SendCampaign::PERMISSION]));
+
+    expect([$action->visibleTo($campaign), $action->visibleTo(sendingCampaign()), $action->visibleTo('text')])->toBe([true, false, false])
+        ->and($action->authorize(sendingUser('aeb-sender', [SendCampaign::PERMISSION]), $campaign))->toBeTrue()
+        ->and($action->authorize(sendingUser('aeb-approver', [ApproveCampaign::PERMISSION]), $campaign))->toBeFalse()
+        ->and($action->run(collect([$campaign]), []))->toBe('Scheduled send canceled.')
+        ->and(app(SendStore::class)->outcome($id))->toMatchArray(['state' => 'canceled', 'by' => 'aeb-sender'])
+        ->and($action->visibleTo($campaign))->toBeFalse()
+        ->and([CancelScheduledSend::title(), $action->buttonText(), $action->confirmationText()])->toBe(['Cancel scheduled send', 'Cancel the send', 'The scheduled send will not go out. The campaign can be sent again without a new approval if it has not changed.']);
+});
+
+it('says in the send dialog that a scheduled campaign is held and checked again', function (): void {
+    config(['queue.default' => 'database']);
+    $campaign = sendingCampaign(['send_at' => now()->addDay()->toAtomString()]);
+    sending()->approve($campaign, 'aeb-approver');
+
+    $action = new SendCampaign;
+    $action->items(collect([$campaign]));
+
+    expect($action->warningText())->toBe('This holds the campaign, as approved, until its send time. It is checked again then, and is not sent if a rule blocks it. It can be canceled until then.')
+        ->and(array_map(CampaignSending::isScheduled(...), [$campaign, sendingCampaign(), sendingCampaign(['send_at' => 'not a date'])]))->toBe([true, false, false]);
 });

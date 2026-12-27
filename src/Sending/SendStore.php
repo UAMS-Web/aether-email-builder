@@ -22,6 +22,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\Recipient;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Sender;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Tracking;
+use UAMSWeb\Aether\EmailBuilder\Preflight\Finding;
 
 /**
  * Keeps each campaign's approval and each frozen send as JSON files on a filesystem disk.
@@ -155,10 +156,12 @@ final readonly class SendStore
      * @param  string  $site  The handle of the site it is sent from.
      * @param  string  $sentBy  The identifier of the user who sent it.
      * @param  string  $approvedBy  The identifier of the user who approved it.
+     * @param  array<string, mixed>  $values  The campaign's field values, which the send is checked against again when it is due.
+     * @param  string  $template  The handle of the campaign's template.
      *
      * @throws RuntimeException When a send of this identifier is already frozen.
      */
-    public function freeze(SendRecord $record, string $campaignId, string $site, string $sentBy, string $approvedBy): void
+    public function freeze(SendRecord $record, string $campaignId, string $site, string $sentBy, string $approvedBy, array $values = [], string $template = ''): void
     {
         $path = $this->sendPath($record->id);
         if ($this->disk->exists($path)) {
@@ -180,11 +183,47 @@ final readonly class SendStore
             'tracking' => $record->tracking->value,
             'shared_values' => $record->sharedValues,
             'recipients' => self::recipientRows($record->recipients),
+            'fields' => $record->fields,
+            'values' => $values,
+            'template' => $template,
             'sent_by' => $sentBy,
             'approved_by' => $approvedBy,
             'frozen_at' => (new DateTimeImmutable)->format(DATE_ATOM),
             'outcome' => ['state' => 'frozen'],
         ]);
+
+        // List a scheduled send under its campaign, so it can be canceled before its time
+        if ($record->sendAt instanceof DateTimeImmutable) {
+            $this->write($this->scheduledPath($campaignId), ['campaign' => $campaignId, 'sends' => [...$this->waiting($campaignId), $record->id]]);
+        }
+    }
+
+    /**
+     * The scheduled sends of a campaign that are still waiting for their time, oldest first.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     * @return list<string> The sends' identifiers.
+     *
+     * @throws RuntimeException When a stored file cannot be read.
+     */
+    public function waiting(string $campaignId): array
+    {
+        $sends = $this->read($this->scheduledPath($campaignId))['sends'] ?? [];
+
+        return is_array($sends)
+            ? array_values(array_filter($sends, fn (mixed $id): bool => is_string($id) && ($this->outcome($id)['state'] ?? null) === 'frozen'))
+            : [];
+    }
+
+    /**
+     * Record that a scheduled send was canceled before its time, so its job leaves it alone.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  string  $userId  The identifier of the user who canceled it.
+     */
+    public function canceled(string $id, string $userId): void
+    {
+        $this->setOutcome($id, ['state' => 'canceled', 'by' => $userId, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
     }
 
     /**
@@ -219,7 +258,29 @@ final readonly class SendStore
             array_filter($shared, is_string(...), ARRAY_FILTER_USE_KEY),
             self::recipientsIn($data['recipients'] ?? null),
             is_string($data['site'] ?? null) ? $data['site'] : '',
+            self::fieldsIn($data['fields'] ?? null),
         );
+    }
+
+    /**
+     * The campaign a send was frozen from, as it stood then, or null when there is no such send.
+     *
+     * A send frozen before its campaign's values were kept has none of them, and no template.
+     *
+     * @param  string  $id  The send's identifier.
+     * @return array{id: string, values: array<string, mixed>, template: string}|null
+     *
+     * @throws RuntimeException When the stored send cannot be read.
+     */
+    public function frozenCampaign(string $id): ?array
+    {
+        $data = $this->read($this->sendPath($id));
+
+        return $data === null ? null : [
+            'id' => self::string($data, 'campaign'),
+            'values' => self::named($data['values'] ?? null),
+            'template' => is_string($data['template'] ?? null) ? $data['template'] : '',
+        ];
     }
 
     /**
@@ -307,6 +368,21 @@ final readonly class SendStore
     public function dispatching(string $id): void
     {
         $this->setOutcome($id, ['state' => 'dispatching', 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+    }
+
+    /**
+     * Record that a send was not handed to the service, because preflight blocked it when it was due.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  list<Finding>  $blockers  Each blocker, whose rule, message and authority are kept.
+     */
+    public function blocked(string $id, array $blockers): void
+    {
+        $this->setOutcome($id, [
+            'state' => 'blocked',
+            'blockers' => array_map(static fn (Finding $finding): array => ['rule' => $finding->rule, 'message' => $finding->message, 'authority' => $finding->authority], $blockers),
+            'at' => (new DateTimeImmutable)->format(DATE_ATOM),
+        ]);
     }
 
     /**
@@ -506,6 +582,16 @@ final readonly class SendStore
     }
 
     /**
+     * The path of a campaign's scheduled sends.
+     *
+     * @param  string  $campaignId  The campaign's identifier.
+     */
+    private function scheduledPath(string $campaignId): string
+    {
+        return $this->prefix.'/scheduled/'.self::safe($campaignId).'.json';
+    }
+
+    /**
      * The path of a campaign's pasted addresses.
      *
      * @param  string  $campaignId  The campaign's identifier.
@@ -513,6 +599,30 @@ final readonly class SendStore
     private function recipientsPath(string $campaignId): string
     {
         return $this->prefix.'/recipients/'.self::safe($campaignId).'.json';
+    }
+
+    /**
+     * A stored object's values by name; anything else holds none.
+     *
+     * @param  mixed  $value  The stored value.
+     * @return array<string, mixed>
+     */
+    private static function named(mixed $value): array
+    {
+        return is_array($value) ? array_filter($value, is_string(...), ARRAY_FILTER_USE_KEY) : [];
+    }
+
+    /**
+     * The host's field values a send was frozen with, or none.
+     *
+     * @param  mixed  $value  The stored value.
+     * @return array{campaign: array<string, mixed>, lists: array<string, array<string, mixed>>}
+     */
+    private static function fieldsIn(mixed $value): array
+    {
+        $fields = self::named($value);
+
+        return ['campaign' => self::named($fields['campaign'] ?? null), 'lists' => array_map(self::named(...), self::named($fields['lists'] ?? null))];
     }
 
     /**
@@ -598,7 +708,7 @@ final readonly class SendStore
         }
 
         try {
-            $data = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+            $data = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $jsonException) {
             throw new RuntimeException("The stored file '{$path}' is not valid JSON.", previous: $jsonException);
         }

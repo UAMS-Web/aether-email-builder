@@ -30,6 +30,7 @@ final readonly class SendRecord
      * @param  array<string, string>  $sharedValues  The values of the merge tags that are the same for every recipient, such as `site_name`, by handle.
      * @param  list<Recipient>  $recipients  A one-off send's recipients, which a list send has none of.
      * @param  string  $site  The handle of the site it is sent from, or empty when not known.
+     * @param  array{campaign: array<string, mixed>, lists: array<string, array<string, mixed>>}  $fields  The values of the host's own fields the approval covers, by handle: the campaign's, and each list's by its registry entry's identifier.
      *
      * @throws InvalidArgumentException When the identifier is empty, a list identifier is empty, or the send has both lists and recipients or neither.
      */
@@ -44,6 +45,7 @@ final readonly class SendRecord
         public array $sharedValues = [],
         public array $recipients = [],
         public string $site = '',
+        public array $fields = ['campaign' => [], 'lists' => []],
     ) {
         if (trim($id) === '') {
             throw new InvalidArgumentException('A send record needs an identifier.');
@@ -63,7 +65,19 @@ final readonly class SendRecord
      */
     public function withRecipients(array $recipients): self
     {
-        return new self($this->id, $this->title, $this->message, $this->listIds, $this->sender, $this->sendAt, $this->tracking, $this->sharedValues, $recipients, $this->site);
+        return new self($this->id, $this->title, $this->message, $this->listIds, $this->sender, $this->sendAt, $this->tracking, $this->sharedValues, $recipients, $this->site, $this->fields);
+    }
+
+    /**
+     * The same send with no time once its time has come, so the service sends it now.
+     *
+     * A send still ahead of its time keeps it, for the service to hold.
+     */
+    public function whenDue(): self
+    {
+        return $this->sendAt instanceof DateTimeImmutable && $this->sendAt <= now()
+            ? new self($this->id, $this->title, $this->message, $this->listIds, $this->sender, null, $this->tracking, $this->sharedValues, $this->recipients, $this->site, $this->fields)
+            : $this;
     }
 
     /**

@@ -48,8 +48,9 @@ final readonly class CampaignPreflight
      * Check a campaign entry.
      *
      * @param  Entry  $entry  The campaign.
+     * @param  CompiledCampaign|null  $frozen  The compiled parts of a send already frozen, which the rules see in place of a new compile.
      */
-    public function check(Entry $entry): PreflightResult
+    public function check(Entry $entry, ?CompiledCampaign $frozen = null): PreflightResult
     {
         try {
             $source = $this->compiler->read($entry);
@@ -57,7 +58,7 @@ final readonly class CampaignPreflight
             return new PreflightResult([Finding::blocker(self::UNREADABLE, $invalidArgumentException->getMessage(), self::COMPILER)]);
         }
 
-        return $this->checkSource($source, $entry);
+        return $this->checkSource($source, $entry, $frozen);
     }
 
     /**
@@ -65,14 +66,15 @@ final readonly class CampaignPreflight
      *
      * @param  CampaignSource  $source  The campaign's template, blocks, brand values and text.
      * @param  Entry|null  $entry  The entry it was read from, if any.
+     * @param  CompiledCampaign|null  $frozen  The compiled parts of a send already frozen, which the rules see in place of a new compile.
      */
-    public function checkSource(CampaignSource $source, ?Entry $entry = null): PreflightResult
+    public function checkSource(CampaignSource $source, ?Entry $entry = null, ?CompiledCampaign $frozen = null): PreflightResult
     {
-        // Compile it, keeping the reason it does not compile as a blocker
+        // Compile it, unless it is frozen, keeping the reason it does not compile as a blocker
         $findings = [];
         $compiled = null;
         try {
-            $compiled = $this->compiler->compileSource($source);
+            $compiled = $frozen ?? $this->compiler->compileSource($source);
         } catch (InvalidArgumentException $invalidArgumentException) {
             $findings[] = Finding::blocker(self::UNCOMPILABLE, $invalidArgumentException->getMessage(), self::COMPILER);
         }

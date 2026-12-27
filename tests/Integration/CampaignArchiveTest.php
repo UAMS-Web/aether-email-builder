@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Psr\Log\NullLogger;
@@ -26,6 +27,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\LogDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\Senders;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
 use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
+use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
@@ -95,14 +97,24 @@ function archiveId(EntryObject $campaign): string
 /**
  * Approve and send a campaign, returning the send's identifier.
  *
+ * A scheduled one is handed over before its time, so the service holds it.
+ *
  * @param  EntryObject  $campaign  The campaign.
  */
 function archiveSend(EntryObject $campaign): string
 {
     $sending = app(CampaignSending::class);
     $sending->approve($campaign, 'aeb-approver');
+    if ($campaign->get('send_at') === null) {
+        return $sending->send($campaign, 'aeb-sender');
+    }
 
-    return $sending->send($campaign, 'aeb-sender');
+    Queue::fake();
+    config(['queue.default' => 'database']);
+    $id = $sending->send($campaign, 'aeb-sender');
+    new DispatchCampaignSend($id)->handle(app(SendStore::class), app(CampaignDispatcher::class), $sending);
+
+    return $id;
 }
 
 beforeEach(function (): void {
