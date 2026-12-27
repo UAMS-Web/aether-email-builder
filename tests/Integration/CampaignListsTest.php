@@ -199,6 +199,13 @@ it('offers a campaign lists or pasted addresses, its lists from the registry, th
         ->and($fields['tracking_justification']['validate'])->toBe(['required_if:tracking,per_recipient']);
 });
 
+it('says that a campaign goes out when Send campaign is run, or at its time, with no limit to five-minute marks', function (): void {
+    expect(sendingFields()['send_at']['instructions'] ?? null)->toBeString()
+        ->toContain('Send campaign', 'Leave this blank', 'held until that time')
+        ->not->toContain('five-minute')
+        ->not->toContain('as soon as it is approved');
+});
+
 it('keeps every address field out of the registry and the campaign, so no subscriber address is stored', function (): void {
     $contents = TemplateBlueprints::contents(new EmailTemplate('newsletter', 'Newsletter', 'aether-email-builder::email.layouts.newsletter', ['email_text'], 'newsletter'), 1);
     $types = [];
