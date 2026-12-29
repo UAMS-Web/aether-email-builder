@@ -347,3 +347,15 @@ The email content field also preloads each set's new values and defaults on a sa
 **Rejected.** Refusing to reject a campaign while a send waits: the reviewer may lack the permission to cancel one. Holding the rejection until a send that has started ends: nothing can take that send back, so the message says that it may still go out.
 
 **Residual.** A campaign sent at once, then approved and sent again, keeps no list of the earlier send. If that one is still queued when the campaign is rejected, the check when it is due stops it. If it is being handed over at that moment, the reviewer is not told.
+
+## 2026-12-28: A long one-off send is documented first, then sent as one job per batch (#129)
+
+**Decision.** The wiki first says how to set the queue worker's time limit and `retry_after` for the largest one-off. One job per batch then replaces the single job, and each batch records its progress so that the counts add up.
+
+**Why.** Batching removes the fault: a site that ignores the limits can no longer cut a long one-off off partway. The note covers the gap until batching ships. A longer limit on the job alone is not enough, because past `retry_after` a second worker takes the job for dead while it still runs.
+
+**Rejected.** Documenting the limits only: a long one-off is still cut off where a site ignores them. Batching only: it leaves no interim note.
+
+**Residual.** How each site runs its queue is not measured. A synchronous queue meets the web request's own limit instead.
+
+**Companion.** [#129](https://github.com/UAMS-Web/aether-email-builder/issues/129); built under #144 and #145.
