@@ -4,6 +4,7 @@ One entry per symptom: the message or behavior, its cause, and the fix.
 - [The site stops at boot naming an email set](#the-site-stops-at-boot-naming-an-email-set)
 - [A campaign will not save, naming a set](#a-campaign-will-not-save-naming-a-set)
 - [A sent or scheduled campaign never goes out](#a-sent-or-scheduled-campaign-never-goes-out)
+- [A large one-off send ends `uncertain` partway through](#a-large-one-off-send-ends-uncertain-partway-through)
 - [Every approved campaign needs approving again after an update](#every-approved-campaign-needs-approving-again-after-an-update)
 - [Preflight blocks the sender's domain](#preflight-blocks-the-senders-domain)
 - [Fixed](#fixed)
@@ -47,6 +48,14 @@ Saving a campaign fails with a message like `The set 'email_image' is not one th
 **Cause:** the send waits in the site's queue and no queue worker is running, or the check made when it was due stopped it. A stopped send's record says `blocked`, and the log holds `A campaign send was not dispatched: preflight blocked it when it was due.` with the rules. The sending service can also have refused the send, or not confirmed it: the log then holds `A campaign send failed.` with the service's answer and `uncertain`, which is true when the campaign may have gone out.
 
 **Fix:** start a queue worker. For a stopped send, fix what the rules name, or what the service refused, then approve and send the campaign again. When `uncertain` is true, look in the sending service first, so nobody gets the campaign twice. See [Dispatchers](Dispatchers.md#scheduled-sends).
+
+## A large one-off send ends `uncertain` partway through
+
+A one-off send to a few hundred recipients ends with the record saying `uncertain`, some recipients have the email and some do not, and the pasted addresses are gone from the record.
+
+**Cause:** the mailer sends every message in one loop inside the queued job, which sets no time limit of its own. Laravel's queue worker stops a job after 60 seconds by default (where `pcntl` is present), so the worker stopped the send partway. The record does not say how many messages went, and the pasted addresses are removed once a one-off has an outcome. A synchronous (`sync`) queue meets the web request's own time limit instead. Past `retry_after` (90 seconds by default) a second worker can also take the job for dead. It sends nothing, but it marks the send `uncertain` and removes the pasted addresses while the first worker is still sending. If the first worker finishes, the record then says `sent`.
+
+**Fix:** give the worker a time limit long enough for the largest one-off (recipients multiplied by the seconds one message takes, plus a margin; for 500 recipients at about half a second a message, `php artisan queue:work --timeout=300`), and set `retry_after` on the queue connection in `config/queue.php` to more than that limit, such as 360. `retry_after` must be the longer of the two. Before sending this campaign again, check the mail server's log for who already received it, and paste the addresses again. See [Dispatchers](Dispatchers.md#scheduled-sends).
 
 ## Every approved campaign needs approving again after an update
 
