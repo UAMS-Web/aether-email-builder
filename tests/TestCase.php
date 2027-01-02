@@ -9,6 +9,7 @@ use Illuminate\Foundation\Application;
 use Statamic\Addons\Manifest;
 use Statamic\Testing\AddonTestCase;
 use UAMSWeb\Aether\EmailBuilder\ServiceProvider;
+use UAMSWeb\Aether\EmailBuilder\Tests\Support\TemporaryPaths;
 use UAMSWeb\Aether\PageBuilder\ServiceProvider as PageBuilderServiceProvider;
 
 /**
@@ -23,6 +24,19 @@ abstract class TestCase extends AddonTestCase
      * @var string Class name of this add-on's service provider.
      */
     protected string $addonServiceProvider = ServiceProvider::class;
+
+    /**
+     * Remove the temporary files and directories the test wrote, whether it passed or failed.
+     */
+    #[\Override]
+    protected function tearDown(): void
+    {
+        try {
+            parent::tearDown();
+        } finally {
+            TemporaryPaths::removeAll();
+        }
+    }
 
     /**
      * Give each parallel worker its own add-on manifest.

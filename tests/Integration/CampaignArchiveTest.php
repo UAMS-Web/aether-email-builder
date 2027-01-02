@@ -31,6 +31,7 @@ use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\Tests\Support\TemporaryPaths;
 
 /**
  * A sent campaign has a public page, at an address known before the send, showing the email
@@ -120,7 +121,7 @@ beforeEach(function (): void {
         'aether-email-builder.sending.dkim_selectors' => ['example.org' => ['s1']],
     ]);
     app()->forgetInstance(Senders::class);
-    app()->instance(SendStore::class, new SendStore(Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/aeb-archive-'.uniqid('', true)])));
+    app()->instance(SendStore::class, new SendStore(Storage::build(['driver' => 'local', 'root' => TemporaryPaths::make('aeb-archive')])));
     app()->instance(DnsResolver::class, new class implements DnsResolver
     {
         public function txt(string $host): array
@@ -296,7 +297,7 @@ it('serves the page in the site’s own locale and views, as its other pages are
 });
 
 it('records a send that went out though its page cannot be listed', function (): void {
-    $disk = Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/aeb-archive-'.uniqid('', true)]);
+    $disk = Storage::build(['driver' => 'local', 'root' => TemporaryPaths::make('aeb-archive')]);
     app()->instance(SendStore::class, new SendStore($disk, 'sends'));
     $campaign = archiveCampaign();
     $disk->put('sends/archive/'.archiveId($campaign).'.json', 'not json');
@@ -448,7 +449,7 @@ it('serves the newest send that has gone out, not a later one still waiting for 
 });
 
 it('shows the page inside the layout the host names', function (): void {
-    $views = sys_get_temp_dir().'/aeb-layout-'.uniqid('', true);
+    $views = TemporaryPaths::make('aeb-layout');
     mkdir($views);
     file_put_contents($views.'/host_shell.antlers.html', '<html><head>{{ archive_head }}</head><body><nav>Host navigation</nav>{{ template_content }}</body></html>');
     app('view')->addLocation($views);

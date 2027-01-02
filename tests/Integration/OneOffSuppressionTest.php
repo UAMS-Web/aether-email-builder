@@ -27,6 +27,7 @@ use UAMSWeb\Aether\EmailBuilder\Dispatch\UnsubscribeLinks;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignList;
 use UAMSWeb\Aether\EmailBuilder\Lists\CampaignLists;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\Tests\Support\TemporaryPaths;
 
 require_once __DIR__.'/signup-helpers.php';
 
@@ -89,7 +90,7 @@ function oneOffDisk(): Filesystem
 
 beforeEach(function (): void {
     signupConfigure();
-    $disk = Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/aeb-opt-outs-'.uniqid('', true)]);
+    $disk = Storage::build(['driver' => 'local', 'root' => TemporaryPaths::make('aeb-opt-outs')]);
     app()->instance('aeb-one-off-disk', $disk);
     app()->instance(SendStore::class, new SendStore($disk));
 });
