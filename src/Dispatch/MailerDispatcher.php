@@ -23,8 +23,16 @@ use UAMSWeb\Aether\EmailBuilder\MergeTags\MergeTagRegistry;
  * aggregate-only whatever its tracking says. It sends at once; a scheduled send is held back
  * by the queue until its time, not here.
  */
-final readonly class MailerDispatcher implements CampaignDispatcher
+final readonly class MailerDispatcher implements BatchedDispatcher
 {
+    /**
+     * How many recipients one batch holds.
+     *
+     * At about a third of a second a message, a batch takes well under the 60 seconds a queue
+     * worker gives a job by default.
+     */
+    public const int BATCH_SIZE = 50;
+
     /**
      * The dispatcher.
      *
@@ -75,18 +83,7 @@ final readonly class MailerDispatcher implements CampaignDispatcher
         $record = $record->withRecipients($kept);
 
         // Build every message before sending any, so a campaign that cannot be filled sends nothing
-        $messages = [];
-        foreach ($record->recipients as $recipient) {
-            $values = [...$record->sharedValues, 'first_name' => $recipient->firstName()];
-            try {
-                $filled = $this->tags->fill($record->message, $values);
-            } catch (InvalidArgumentException $invalidArgumentException) {
-                throw DispatchFailed::refused($this->service(), $record->id, $invalidArgumentException->getMessage());
-            }
-
-            $link = $this->unsubscribe->link($recipient, $record);
-            $messages[] = [$recipient, new CampaignMail($this->withLink($filled, $link), $record->sender, $link)];
-        }
+        $messages = $this->messages($record, $record->recipients);
 
         // Send one message to each recipient. A recipient the mail server refuses by name, such as
         // a mailbox that does not exist, is skipped and counted. Any other failure stops the send:
@@ -120,6 +117,124 @@ final readonly class MailerDispatcher implements CampaignDispatcher
     }
 
     /**
+     * {@inheritDoc}
+     */
+    public function batchSize(): int
+    {
+        return self::BATCH_SIZE;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function check(SendRecord $record): void
+    {
+        if (! $record->isOneOff()) {
+            throw DispatchFailed::refused($this->service(), $record->id, 'the mailer sends a one-off send to its own recipients, and this send is to lists; the Sendy dispatcher sends those.');
+        }
+
+        // Fill every message once, so a campaign that cannot be filled sends no batch at all
+        $this->messages($record, $record->recipients);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function dispatchBatch(SendRecord $record, int $batch): BatchResult
+    {
+        $recipients = array_slice($record->recipients, $batch * self::BATCH_SIZE, self::BATCH_SIZE);
+
+        // Drop everyone who opted out, bounced or complained; a check that cannot be made sends
+        // nobody in the batch rather than risk sending to them
+        try {
+            $kept = $this->suppression->keep($recipients, $record->site);
+        } catch (RuntimeException $runtimeException) {
+            throw DispatchFailed::refused($this->service(), $record->id, 'the recipients could not be checked against opt-outs, so nobody in this batch was sent to: '.$runtimeException->getMessage());
+        }
+
+        $suppressed = count($recipients) - count($kept);
+        if ($kept === []) {
+            return new BatchResult(0, 0, $suppressed);
+        }
+
+        // Send one message to each recipient, as a whole send does: a mailbox the server refuses by
+        // name is counted, and any other failure stops the batch with the in-flight message unknown
+        $messages = $this->messages($record, $kept);
+        $sent = 0;
+        $rejected = 0;
+        foreach ($messages as [$recipient, $mail]) {
+            try {
+                $this->mailer->send($mail->to($recipient->email, $recipient->name === '' ? null : $recipient->name));
+            } catch (UnexpectedResponseException $unexpectedResponseException) {
+                if ($unexpectedResponseException->getCode() === 421) {
+                    return new BatchResult($sent, $rejected, $suppressed, $this->unfinished($messages, $sent + $rejected), self::describe($unexpectedResponseException));
+                }
+
+                $rejected++;
+
+                continue;
+            } catch (TransportExceptionInterface $transportException) {
+                return new BatchResult($sent, $rejected, $suppressed, $this->unfinished($messages, $sent + $rejected), self::describe($transportException));
+            }
+
+            $sent++;
+        }
+
+        return new BatchResult($sent, $rejected, $suppressed);
+    }
+
+    /**
+     * Fill a message for each of some recipients.
+     *
+     * @param  SendRecord  $record  The send.
+     * @param  list<Recipient>  $recipients  The recipients to fill a message for.
+     * @return list<array{0: Recipient, 1: CampaignMail}> Each recipient and their message.
+     *
+     * @throws DispatchFailed When the campaign cannot be filled, so nothing is sent.
+     */
+    private function messages(SendRecord $record, array $recipients): array
+    {
+        $messages = [];
+        foreach ($recipients as $recipient) {
+            $values = [...$record->sharedValues, 'first_name' => $recipient->firstName()];
+            try {
+                $filled = $this->tags->fill($record->message, $values);
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                throw DispatchFailed::refused($this->service(), $record->id, $invalidArgumentException->getMessage());
+            }
+
+            $link = $this->unsubscribe->link($recipient, $record);
+            $messages[] = [$recipient, new CampaignMail($this->withLink($filled, $link), $record->sender, $link)];
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The recipients of a batch from the one in flight onward.
+     *
+     * @param  list<array{0: Recipient, 1: CampaignMail}>  $messages  The batch's messages.
+     * @param  int  $from  The position of the message the mailer stopped on.
+     * @return list<Recipient> Their recipients.
+     */
+    private function unfinished(array $messages, int $from): array
+    {
+        return array_map(static fn (array $message): Recipient => $message[0], array_slice($messages, $from));
+    }
+
+    /**
+     * What the mailer said when it stopped a batch, with each address replaced.
+     *
+     * @param  TransportExceptionInterface  $error  What the mailer said.
+     */
+    private static function describe(TransportExceptionInterface $error): string
+    {
+        $text = (string) preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '[address]', $error->getMessage());
+
+        return $error::class.": {$text}";
+    }
+
+    /**
      * The failure of a send the mailer stopped partway, as uncertain, since the message in flight may have been taken.
      *
      * Its text names the mailer's exception and quotes its message with each address replaced.
@@ -131,10 +246,8 @@ final readonly class MailerDispatcher implements CampaignDispatcher
      */
     private function stopped(SendRecord $record, int $sent, int $total, TransportExceptionInterface $error): DispatchFailed
     {
-        $text = (string) preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '[address]', $error->getMessage());
-
         // The mailer's own exception is not chained, as the log would print its raw text
-        return DispatchFailed::uncertain($this->service(), $record->id, "the mailer stopped after {$sent} of {$total} messages, and the one in flight may have gone: ".$error::class.": {$text}");
+        return DispatchFailed::uncertain($this->service(), $record->id, "the mailer stopped after {$sent} of {$total} messages, and the one in flight may have gone: ".self::describe($error));
     }
 
     /**

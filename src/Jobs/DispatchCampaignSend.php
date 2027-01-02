@@ -12,6 +12,8 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\BatchedDispatcher;
+use UAMSWeb\Aether\EmailBuilder\Dispatch\Batching;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\CampaignDispatcher;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\DispatchFailed;
 use UAMSWeb\Aether\EmailBuilder\Dispatch\SendRecord;
@@ -22,6 +24,9 @@ use UAMSWeb\Aether\EmailBuilder\Sending\StoppedSendNotice;
 
 /**
  * Hands one frozen send to the dispatcher, once, unless preflight blocks it by then.
+ *
+ * A one-off send through a batching dispatcher is handed over a batch at a time instead: this job
+ * checks it, starts its batches and queues the first, and `SendCampaignBatch` does the rest.
  *
  * It runs once and is never retried: a dispatch the service may have taken without confirming
  * must be checked in the service by a person, not tried again, or the campaign could go out twice.
@@ -80,9 +85,14 @@ final class DispatchCampaignSend implements ShouldQueue
         }
 
         try {
-            $this->dispatchOnce($store, $dispatcher, $sending);
+            $batched = $this->dispatchOnce($store, $dispatcher, $sending);
         } finally {
             $lock->release();
+        }
+
+        // Queued once the send is released, since a queue that runs a job as it is queued runs the batch's own wait for it
+        if ($batched) {
+            dispatch(new SendCampaignBatch($this->sendId, 0));
         }
     }
 
@@ -95,6 +105,11 @@ final class DispatchCampaignSend implements ShouldQueue
     {
         $store = app(SendStore::class);
         $state = $store->outcome($this->sendId)['state'] ?? null;
+
+        // Once a batch has begun the batch jobs own the send, and this job's late failure changes nothing
+        if ($state === 'dispatching' && ($store->batches($this->sendId)['items'] ?? []) !== []) {
+            return;
+        }
 
         // Tell first, since recording it below can fail too and nothing runs this again
         if ($state === 'frozen') {
@@ -120,14 +135,14 @@ final class DispatchCampaignSend implements ShouldQueue
      * @param  CampaignDispatcher  $dispatcher  The service's dispatcher.
      * @param  CampaignSending  $sending  Checks the send again before it goes.
      */
-    private function dispatchOnce(SendStore $store, CampaignDispatcher $dispatcher, CampaignSending $sending): void
+    private function dispatchOnce(SendStore $store, CampaignDispatcher $dispatcher, CampaignSending $sending): bool
     {
         $outcome = $store->outcome($this->sendId);
         $record = $store->record($this->sendId);
         if (! $record instanceof SendRecord || ($outcome['state'] ?? null) !== 'frozen') {
             Log::warning('A campaign send was not dispatched: it is missing or already has an outcome.', ['send_record' => $this->sendId, 'state' => $outcome['state'] ?? null]);
 
-            return;
+            return false;
         }
 
         // Check it again: a list, a rule or a setting may have changed since it was approved. The
@@ -140,12 +155,21 @@ final class DispatchCampaignSend implements ShouldQueue
             $store->purgeRecipients($this->sendId, keepPasted: true);
             Log::error('A campaign send was not dispatched: preflight blocked it when it was due.', ['send_record' => $this->sendId, 'rules' => array_map(static fn (Finding $finding): string => $finding->rule, $blockers)]);
 
-            return;
+            return false;
         }
 
         $store->dispatching($this->sendId);
 
         try {
+            // A one-off goes out a batch at a time, each batch by a job of its own, so no job runs past the queue's time limit
+            $batcher = Batching::for($dispatcher, $record);
+            if ($batcher instanceof BatchedDispatcher) {
+                $batcher->check($record->whenDue());
+                $store->startBatches($this->sendId, (int) ceil(count($record->recipients) / $batcher->batchSize()), $batcher->batchSize());
+
+                return true;
+            }
+
             $store->dispatched($this->sendId, $dispatcher->dispatch($record->whenDue()));
         } catch (DispatchFailed $dispatchFailed) {
             $store->failed($this->sendId, $dispatchFailed);
@@ -161,5 +185,7 @@ final class DispatchCampaignSend implements ShouldQueue
 
         // The send has an outcome, so its addresses are no longer needed
         $store->purgeRecipients($this->sendId);
+
+        return false;
     }
 }

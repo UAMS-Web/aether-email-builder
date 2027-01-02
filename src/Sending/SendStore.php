@@ -529,6 +529,185 @@ final readonly class SendStore
     }
 
     /**
+     * Start a one-off send's batches, so each one's progress has a place to be recorded.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  int  $count  How many batches there are.
+     * @param  int  $size  How many recipients a batch holds.
+     *
+     * @throws RuntimeException When there is no such send.
+     */
+    public function startBatches(string $id, int $count, int $size): void
+    {
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        $data['batches'] = ['count' => $count, 'size' => $size, 'items' => []];
+        $this->write($path, $data);
+    }
+
+    /**
+     * How a one-off send's batches stand, or null when it has none.
+     *
+     * @param  string  $id  The send's identifier.
+     * @return array{count: int, size: int, items: array<int, array{state: string, sent: int, rejected: int, suppressed: int, missed: list<array{email: string, name: string}>, answer: string}>}|null
+     *
+     * @throws RuntimeException When the stored send cannot be read.
+     */
+    public function batches(string $id): ?array
+    {
+        $batches = $this->read($this->sendPath($id))['batches'] ?? null;
+        if (! is_array($batches) || ! is_int($batches['count'] ?? null) || ! is_int($batches['size'] ?? null) || ! is_array($batches['items'] ?? null)) {
+            return null;
+        }
+
+        $items = [];
+        foreach ($batches['items'] as $position => $item) {
+            if (! is_array($item) || ! is_string($item['state'] ?? null)) {
+                continue;
+            }
+
+            $items[(int) $position] = [
+                'state' => $item['state'],
+                'sent' => is_int($item['sent'] ?? null) ? $item['sent'] : 0,
+                'rejected' => is_int($item['rejected'] ?? null) ? $item['rejected'] : 0,
+                'suppressed' => is_int($item['suppressed'] ?? null) ? $item['suppressed'] : 0,
+                'missed' => array_map(static fn (Recipient $recipient): array => ['email' => $recipient->email, 'name' => $recipient->name], self::recipientsIn($item['missed'] ?? null)),
+                'answer' => is_string($item['answer'] ?? null) ? $item['answer'] : '',
+            ];
+        }
+
+        return ['count' => $batches['count'], 'size' => $batches['size'], 'items' => $items];
+    }
+
+    /**
+     * Mark a batch as begun, before its first message goes out, so a run that dies leaves it marked.
+     *
+     * A batch that already has a mark is left as it is and is not marked again: whoever asks
+     * again must not send it.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  int  $batch  The batch's position, counting from zero.
+     * @return bool Whether this call marked it, so the caller may send it.
+     *
+     * @throws RuntimeException When there is no such send or its batches were never started.
+     */
+    public function beginBatch(string $id, int $batch): bool
+    {
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        $batches = $data['batches'] ?? null;
+        if (! is_array($batches) || ! is_array($batches['items'] ?? null)) {
+            throw new RuntimeException("The send '{$id}' has no batches.");
+        }
+
+        if (isset($batches['items'][$batch])) {
+            return false;
+        }
+
+        $batches['items'][$batch] = ['state' => 'started', 'sent' => 0, 'rejected' => 0, 'suppressed' => 0, 'missed' => [], 'answer' => ''];
+        $data['batches'] = $batches;
+        $this->write($path, $data);
+
+        return true;
+    }
+
+    /**
+     * Record how a batch ended, unless it has already ended.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  int  $batch  The batch's position, counting from zero.
+     * @param  string  $state  `done` for a batch that ran to its end, `uncertain` for one that may have sent some messages it did not confirm, `refused` for one nobody was sent to.
+     * @param  int  $sent  How many messages are known to have gone.
+     * @param  int  $rejected  How many recipients the mail server refused one by one.
+     * @param  int  $suppressed  How many recipients were dropped for opting out, bouncing or complaining.
+     * @param  list<Recipient>  $missed  The recipients who were not sent to, or who may not have been.
+     * @param  string  $answer  Why it ended so, without any address.
+     * @return bool Whether this call ended it, and so is the one to go on to the next batch.
+     *
+     * @throws RuntimeException When there is no such send or its batches were never started.
+     */
+    public function endBatch(string $id, int $batch, string $state, int $sent, int $rejected, int $suppressed, array $missed, string $answer): bool
+    {
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        $batches = $data['batches'] ?? null;
+        if (! is_array($batches) || ! is_array($batches['items'] ?? null)) {
+            throw new RuntimeException("The send '{$id}' has no batches.");
+        }
+
+        // A batch that has ended stays as it ended: a run that comes late must not change it
+        $item = $batches['items'][$batch] ?? null;
+        $current = is_array($item) ? ($item['state'] ?? null) : null;
+        if ($current !== null && $current !== 'started') {
+            return false;
+        }
+
+        $batches['items'][$batch] = ['state' => $state, 'sent' => $sent, 'rejected' => $rejected, 'suppressed' => $suppressed, 'missed' => self::recipientRows($missed), 'answer' => $answer];
+        $data['batches'] = $batches;
+        $this->write($path, $data);
+
+        return true;
+    }
+
+    /**
+     * Give a one-off send its outcome once its last batch has ended, from what every batch came to.
+     *
+     * A send whose batches all finished is `sent`, with the counts added up. One with a batch that
+     * may have sent messages it did not confirm, or that nobody was sent to, is `uncertain` and keeps
+     * the recipients who may have been missed, as the one place an address outlives the send: a person
+     * has to be able to act on them. One that sent nothing at all is `refused`.
+     *
+     * @param  string  $id  The send's identifier.
+     * @param  string  $service  The sending service's name.
+     * @return string The send's state.
+     *
+     * @throws RuntimeException When there is no such send or its batches were never started.
+     */
+    public function finishBatches(string $id, string $service): string
+    {
+        $batches = $this->batches($id) ?? throw new RuntimeException("The send '{$id}' has no batches.");
+        $sent = 0;
+        $rejected = 0;
+        $suppressed = 0;
+        $missed = [];
+        $unfinished = 0;
+        $unconfirmed = 0;
+        foreach ($batches['items'] as $item) {
+            $sent += $item['sent'];
+            $rejected += $item['rejected'];
+            $suppressed += $item['suppressed'];
+            $unfinished += $item['state'] === 'done' ? 0 : 1;
+            $unconfirmed += $item['state'] === 'uncertain' ? 1 : 0;
+            array_push($missed, ...$item['missed']);
+        }
+
+        // Once it has an outcome the progress is no longer needed, and the missed addresses live in the outcome alone
+        $path = $this->sendPath($id);
+        $data = $this->read($path) ?? throw new RuntimeException("There is no frozen send '{$id}'.");
+        unset($data['batches']);
+        $this->write($path, $data);
+
+        if ($unfinished === 0 && $sent > 0) {
+            $this->dispatched($id, new DispatchResult($service, "mailer:{$id}", DispatchState::Sent, $sent, $rejected, $suppressed));
+
+            return 'sent';
+        }
+
+        if ($sent === 0 && $unfinished === 0) {
+            $this->setOutcome($id, ['state' => 'refused', 'service' => $service, 'answer' => "every one of the {$rejected} recipients the mail server was asked to send to was refused, or had opted out, bounced or complained, so nobody was sent to.", 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+
+            return 'refused';
+        }
+
+        // Nothing is uncertain when no batch may have sent a message it did not confirm and none went
+        $state = $unconfirmed === 0 && $sent === 0 ? 'refused' : 'uncertain';
+        $answer = "{$unfinished} of {$batches['count']} batches did not finish cleanly, so ".count($missed)." recipients may have been missed, and {$sent} messages are known to have gone.";
+        $this->setOutcome($id, ['state' => $state, 'service' => $service, 'answer' => $answer, 'recipients' => $sent, 'rejected' => $rejected, 'suppressed' => $suppressed, 'missed' => $missed, 'at' => (new DateTimeImmutable)->format(DATE_ATOM)]);
+
+        return $state;
+    }
+
+    /**
      * List a send under its campaign, for the archive, when the email it froze links there.
      *
      * A send compiled while the archive was off has no link, so it is never published, even

@@ -20,6 +20,7 @@ use UAMSWeb\Aether\EmailBuilder\Dns\DnsResolver;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendRefused;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\Tests\Support\TemporaryPaths;
 
 /**
  * Helpers shared by the campaign sending test files: the setup, a campaign and its list built in memory, users, and the sending service.
@@ -30,7 +31,7 @@ use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
  */
 function sendingDisk(): Filesystem
 {
-    return Storage::build(['driver' => 'local', 'root' => sys_get_temp_dir().'/aeb-sends-'.uniqid('', true)]);
+    return Storage::build(['driver' => 'local', 'root' => TemporaryPaths::make('aeb-sends')]);
 }
 
 /**

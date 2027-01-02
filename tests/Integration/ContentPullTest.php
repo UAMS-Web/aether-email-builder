@@ -36,6 +36,7 @@ use UAMSWeb\Aether\EmailBuilder\Jobs\DispatchCampaignSend;
 use UAMSWeb\Aether\EmailBuilder\Preflight\CampaignPreflight;
 use UAMSWeb\Aether\EmailBuilder\Sending\CampaignSending;
 use UAMSWeb\Aether\EmailBuilder\Sending\SendStore;
+use UAMSWeb\Aether\EmailBuilder\Tests\Support\TemporaryPaths;
 
 /**
  * The content sets list what their source finds for the sending site, with absolute addresses
@@ -237,7 +238,7 @@ function answeringSource(string $itemId, ?bool $answer): ChecksListedContent
 uses(PreventsSavingStacheItemsToDisk::class);
 
 beforeEach(function (): void {
-    $this->contentDirectory = sys_get_temp_dir().'/aeb-pull-'.uniqid('', true);
+    $this->contentDirectory = TemporaryPaths::make('aeb-pull');
     config(['statamic.system.multisite' => true, 'statamic.editions.pro' => true]);
     Site::setSites([
         'default' => ['name' => 'UAMS Health', 'url' => 'http://localhost/', 'locale' => 'en_US'],

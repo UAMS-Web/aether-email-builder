@@ -4,7 +4,7 @@ One entry per symptom: the message or behavior, its cause, and the fix.
 - [The site stops at boot naming an email set](#the-site-stops-at-boot-naming-an-email-set)
 - [A campaign will not save, naming a set](#a-campaign-will-not-save-naming-a-set)
 - [A sent or scheduled campaign never goes out](#a-sent-or-scheduled-campaign-never-goes-out)
-- [A large one-off send ends `uncertain` partway through](#a-large-one-off-send-ends-uncertain-partway-through)
+- [A one-off send ends `uncertain` with recipients listed as missed](#a-one-off-send-ends-uncertain-with-recipients-listed-as-missed)
 - [Every approved campaign needs approving again after an update](#every-approved-campaign-needs-approving-again-after-an-update)
 - [Preflight blocks the sender's domain](#preflight-blocks-the-senders-domain)
 - [Fixed](#fixed)
@@ -49,13 +49,13 @@ Saving a campaign fails with a message like `The set 'email_image' is not one th
 
 **Fix:** start a queue worker. For a stopped send, fix what the rules name, or what the service refused, then approve and send the campaign again. When `uncertain` is true, look in the sending service first, so nobody gets the campaign twice. See [Dispatchers](Dispatchers.md#scheduled-sends).
 
-## A large one-off send ends `uncertain` partway through
+## A one-off send ends `uncertain` with recipients listed as missed
 
-A one-off send to a few hundred recipients ends with the record saying `uncertain`, some recipients have the email and some do not, and the pasted addresses are gone from the record.
+A one-off send has ended with the record saying `uncertain`, and it lists recipients who may have been missed, with a count of the messages known to have gone.
 
-**Cause:** the mailer sends every message in one loop inside the queued job, which sets no time limit of its own. Laravel's queue worker stops a job after 60 seconds by default (where `pcntl` is present), so the worker stopped the send partway. The record does not say how many messages went, and the pasted addresses are removed once a one-off has an outcome. A synchronous (`sync`) queue meets the web request's own time limit instead. Past `retry_after` (90 seconds by default) a second worker can also take the job for dead. It sends nothing, but it marks the send `uncertain` and removes the pasted addresses while the first worker is still sending. If the first worker finishes, the record then says `sent`.
+**Cause:** the mailer sends a one-off in batches of 50, each by a job of its own, and a batch whose job died (the worker was stopped or ran out of time, the server restarted, or the mail server closed the connection partway) is never sent again, so nobody gets the same email twice. Every recipient of that batch is listed as possibly missed, or, for a batch the mailer stopped itself, the ones from the message in flight onward. The batches after it went out. Past `retry_after` (90 seconds by default) a second worker can also take a running batch for dead and record it this way while the first worker is still sending it.
 
-**Fix:** give the worker a time limit long enough for the largest one-off (recipients multiplied by the seconds one message takes, plus a margin; for 500 recipients at about half a second a message, `php artisan queue:work --timeout=300`), and set `retry_after` on the queue connection in `config/queue.php` to more than that limit, such as 360. `retry_after` must be the longer of the two. Before sending this campaign again, check the mail server's log for who already received it, and paste the addresses again. See [Dispatchers](Dispatchers.md#scheduled-sends).
+**Fix:** check the mail server's log for who in the list already received the email, and send it by hand to the rest. A mail server that takes more than about a second a message needs a worker time limit of at least 50 times that and a `retry_after` above it (`php artisan queue:work --timeout=120`, and `retry_after` in `config/queue.php`); restart the workers after changing either. On a synchronous (`sync`) queue the whole send runs in the web request and meets its time limit, so a large one-off belongs on a real queue. See [Dispatchers](Dispatchers.md#scheduled-sends).
 
 ## Every approved campaign needs approving again after an update
 
