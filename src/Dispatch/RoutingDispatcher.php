@@ -35,4 +35,14 @@ final readonly class RoutingDispatcher implements CampaignDispatcher
     {
         return ($record->isOneOff() ? $this->oneOff : $this->lists)->dispatch($record);
     }
+
+    /**
+     * The dispatcher that sends a one-off send a batch at a time, or null when it sends it whole.
+     *
+     * @param  SendRecord  $record  The send.
+     */
+    public function batched(SendRecord $record): ?BatchedDispatcher
+    {
+        return $record->isOneOff() && $this->oneOff instanceof BatchedDispatcher ? $this->oneOff : null;
+    }
 }
