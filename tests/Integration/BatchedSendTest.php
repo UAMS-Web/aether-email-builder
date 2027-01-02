@@ -183,7 +183,11 @@ final class BatchTestMailer implements Mailer
             throw new LogicException('A mailable was expected.');
         }
 
-        $address = $view->to[0]['address'] ?? throw new LogicException('The message has no recipient.');
+        $address = data_get($view->to, '0.address');
+        if (! is_string($address)) {
+            throw new LogicException('The message has no recipient.');
+        }
+
         $this->attempted[] = $address;
         if (isset($this->failures[$address])) {
             throw $this->failures[$address];
